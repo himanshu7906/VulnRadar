@@ -88,3 +88,7 @@ go test ./...
 - Reachability is **import-level**. Function-level call paths (tree-sitter / Semgrep) would be the next step.
 - Dashboard auth is a single basic-auth user. Sign-in with GitHub OAuth would be next.
 - Teams and Jira notifiers are not built yet; they plug into `notify.Notifier`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
