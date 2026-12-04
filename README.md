@@ -48,6 +48,8 @@ internal/web         webhook endpoint, dashboard (basic auth), health check
 
 ## Run
 
+**Step-by-step guide: [SETUP.md](SETUP.md).**
+
 ```powershell
 go run ./cmd/radar      # or run the built binary
 ```
