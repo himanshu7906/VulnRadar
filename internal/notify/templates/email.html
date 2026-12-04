@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<body style="margin:0;padding:24px;background:#f4f5f7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2328;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;">
+  <tr><td style="padding:0 0 16px;font-size:13px;color:#59636e;font-weight:600;letter-spacing:.04em;">VULNRADAR</td></tr>
+  <tr><td style="background:#ffffff;border:1px solid #d8dee4;border-radius:10px;padding:24px;">
+    <h1 style="margin:0 0 6px;font-size:20px;">{{.Headline}}</h1>
+    <p style="margin:0 0 20px;color:#59636e;font-size:14px;">Repository <strong style="color:#1f2328;">{{.Repo}}</strong></p>
+    {{if .DashboardURL}}<a href="{{.DashboardURL}}" style="display:inline-block;background:#0b5cad;color:#ffffff;text-decoration:none;padding:9px 16px;border-radius:6px;font-size:14px;font-weight:600;">Open full report</a>{{end}}
+  </td></tr>
+  {{range .Findings}}{{$f := .}}{{$sev := severity .Severity}}
+  <tr><td style="height:12px;"></td></tr>
+  <tr><td style="background:#ffffff;border:1px solid #d8dee4;border-left:4px solid {{if eq $sev "Critical"}}#a40e26{{else if eq $sev "High"}}#d1242f{{else if eq $sev "Medium"}}#bf8700{{else}}#8c959f{{end}};border-radius:10px;padding:20px 24px;">
+    <p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.04em;color:{{if eq $sev "Critical"}}#a40e26{{else if eq $sev "High"}}#d1242f{{else if eq $sev "Medium"}}#9a6700{{else}}#59636e{{end}};">{{$sev}} · {{.AdvisoryID}}</p>
+    <h2 style="margin:0 0 12px;font-size:16px;line-height:1.4;">{{.Summary}}</h2>
+    <p style="margin:0 0 12px;font-size:14px;">Package <code style="background:#f0f2f4;padding:2px 6px;border-radius:4px;">{{.Package}}@{{.Version}}</code>{{if .FixVersion}} → upgrade to <strong>{{.FixVersion}}</strong>{{end}}</p>
+    {{if .Evidence}}
+    <p style="margin:0 0 6px;font-size:13px;font-weight:600;">Where it is used in your code</p>
+    {{range .Evidence}}
+    <p style="margin:0 0 4px;font-size:13px;"><a href="{{codeURL $f .}}" style="color:#0b5cad;">{{.Path}}:{{.Line}}</a></p>
+    {{if .Snippet}}<pre style="margin:0 0 10px;background:#f6f8fa;border:1px solid #e5e8eb;border-radius:6px;padding:8px 10px;font-size:12px;line-height:1.45;white-space:pre-wrap;overflow:auto;">{{.Snippet}}</pre>{{end}}
+    {{end}}{{end}}
+    <p style="margin:8px 0 12px;font-size:14px;line-height:1.5;"><strong>Why:</strong> {{.Reason}}</p>
+    {{if .Sources}}
+    <p style="margin:0 0 4px;font-size:13px;font-weight:600;">Sources</p>
+    {{range .Sources}}<p style="margin:0 0 2px;font-size:12px;"><a href="{{.}}" style="color:#0b5cad;word-break:break-all;">{{.}}</a></p>{{end}}
+    {{end}}
+  </td></tr>
+  {{end}}
+  <tr><td style="padding:16px 4px;font-size:12px;color:#59636e;">You get this email because auto mode is on for this repository. Turn it off in VulnRadar to stop these alerts.</td></tr>
+</table>
+</td></tr></table>
+</body>
+</html>

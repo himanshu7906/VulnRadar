@@ -1,0 +1,55 @@
+{{define "content"}}{{$d := .Body}}{{$install := .InstallURL}}
+<div class="page-head">
+  <div>
+    <h1>Your repositories</h1>
+    <p class="sub">Each repository is checked against every known vulnerability in the packages it uses.</p>
+  </div>
+  <div class="actions">
+    {{if $d.Repos}}<form class="inline" method="post" action="/analyze-all"><input type="hidden" name="next" value="/"><button class="btn" type="submit">Analyze all</button></form>{{end}}
+    {{if $install}}<a class="btn btn-primary" href="{{$install}}/installations/new" target="_blank" rel="noopener">Add repositories</a>{{end}}
+  </div>
+</div>
+
+{{if $d.Repos}}
+<div class="stats">
+  <div class="card stat"><div class="stat-label">Repositories</div><div class="stat-value">{{len $d.Repos}}</div></div>
+  <div class="card stat"><div class="stat-label">Problems in your code</div><div class="stat-value">{{$d.Affected}}</div></div>
+  {{range $d.Counts}}<div class="card stat"><div class="stat-label">{{.Level}}</div><div class="stat-value">{{.N}}</div></div>{{end}}
+</div>
+
+<div class="card repo-list">
+  {{range $d.Repos}}{{$next := "/"}}
+  <div class="repo-row">
+    <div>
+      <a class="repo-name" href="/repos/{{.Repo.ID}}">{{.Repo.FullName}}</a>
+      <div class="repo-meta">
+        {{if .Busy}}<span class="spinner" aria-hidden="true"></span>Analyzing…
+        {{else if .Repo.LastScanAt}}Analyzed {{ago .Repo.LastScanAt}}
+        {{else}}Not analyzed yet{{end}}
+      </div>
+    </div>
+    <div>
+      {{if .Affected}}
+        <div class="chips">{{range .Counts}}<span class="chip {{sevClass .Level}}">{{.N}} {{.Level}}</span>{{end}}</div>
+        <div class="repo-meta"><a href="/repos/{{.Repo.ID}}">{{plural .Affected "problem" "problems"}} affect your code →</a></div>
+      {{else if .Repo.LastScanAt}}
+        <span class="chip chip-ok">No known problems in your code</span>
+        {{if .Unused}}<div class="repo-meta">{{plural .Unused "issue" "issues"}} in packages your code doesn't use</div>{{end}}
+      {{end}}
+    </div>
+    <div class="actions">
+      {{template "autoSwitch" (dict "Repo" .Repo "Next" $next)}}
+      {{template "analyzeButton" (dict "Repo" .Repo "Busy" .Busy "Next" $next "Primary" false)}}
+    </div>
+  </div>
+  {{end}}
+</div>
+<p class="muted" style="margin-top:14px;font-size:13px;"><strong>Auto mode</strong> checks new vulnerabilities from OSV.dev and the GitHub Advisory Database as soon as they are published, and emails you when one affects your code.</p>
+{{else}}
+<div class="card empty">
+  <h2>No repositories connected yet</h2>
+  <p>Pick the repositories VulnRadar should watch on GitHub. They appear here within seconds and are analyzed right away.</p>
+  {{if $install}}<a class="btn btn-primary" href="{{$install}}/installations/new" target="_blank" rel="noopener">Choose repositories on GitHub</a>{{end}}
+</div>
+{{end}}
+{{end}}

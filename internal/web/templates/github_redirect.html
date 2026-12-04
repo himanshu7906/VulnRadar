@@ -1,0 +1,13 @@
+{{define "content"}}{{$v := .Body}}
+<div class="wizard">
+  <section class="card section">
+    <h1>Opening GitHub…</h1>
+    <p class="sub">If nothing happens, click the button.</p>
+    <form id="gh" method="post" action="{{$v.Action}}" class="form">
+      <input type="hidden" name="manifest" value="{{$v.Manifest}}">
+      <button class="btn btn-primary" type="submit">Continue to GitHub</button>
+    </form>
+  </section>
+</div>
+<script>document.getElementById("gh").submit();</script>
+{{end}}

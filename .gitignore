@@ -1,0 +1,9 @@
+/radar
+/radar.exe
+*.db
+*.db-shm
+*.db-wal
+*.pem
+.env
+*.log
+.aicontext/

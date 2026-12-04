@@ -1,0 +1,42 @@
+{{define "content"}}{{$v := .Body}}
+<div class="wizard">
+  <ol class="steps" aria-label="Setup steps">
+    <li class="{{if eq $v.Step "password"}}current{{else}}done{{end}}"><span>1</span>Protect your dashboard</li>
+    <li class="{{if eq $v.Step "github"}}current{{end}}"><span>2</span>Connect GitHub</li>
+    <li><span>3</span>Pick repositories</li>
+  </ol>
+
+  {{if eq $v.Step "password"}}
+  <section class="card section">
+    <h1>Welcome to VulnRadar</h1>
+    <p class="sub">It tells you when a newly published vulnerability affects your code. Setup takes about two minutes.</p>
+    <form method="post" action="/setup/password" class="form">
+      <p>First, choose a password for this dashboard. You sign in with the user <strong>{{$v.User}}</strong> and this password.</p>
+      <label for="pw">Password <span class="muted">(at least {{$v.MinPassword}} characters)</span></label>
+      <input id="pw" name="password" type="password" minlength="{{$v.MinPassword}}" required autocomplete="new-password" autofocus>
+      <label for="pw2">Type it again</label>
+      <input id="pw2" name="confirm" type="password" minlength="{{$v.MinPassword}}" required autocomplete="new-password">
+      <button class="btn btn-primary" type="submit">Save and continue</button>
+      <p class="muted hint">Next, your browser asks you to sign in: user <strong>{{$v.User}}</strong>, and the password you just chose.</p>
+    </form>
+  </section>
+  {{else}}
+  <section class="card section">
+    <h1>Connect GitHub</h1>
+    <p class="sub">VulnRadar creates a private GitHub App for you. It can only <strong>read</strong> the repositories you choose. It never changes your code.</p>
+    <form method="post" action="/setup/github" class="form">
+      <label for="name">App name <span class="muted">(must be unique on GitHub)</span></label>
+      <input id="name" name="name" value="{{$v.DefaultAppName}}" maxlength="34" required>
+      <label for="org">GitHub organization <span class="muted">(optional, leave empty to use your personal account)</span></label>
+      <input id="org" name="org" placeholder="my-company" maxlength="39" autocomplete="off">
+      <button class="btn btn-primary" type="submit">Create GitHub App</button>
+      <p class="muted hint">GitHub opens with everything filled in. Click <strong>Create GitHub App</strong> there, then choose the repositories to watch. You come back here automatically.</p>
+    </form>
+    <p class="muted hint" style="margin-top:16px;">
+      {{if $v.Webhooks}}Changes are picked up instantly through GitHub webhooks.
+      {{else}}This server isn't reachable from the internet, so VulnRadar checks your repositories every {{$v.PollInterval}}. Nothing else to set up.{{end}}
+    </p>
+  </section>
+  {{end}}
+</div>
+{{end}}

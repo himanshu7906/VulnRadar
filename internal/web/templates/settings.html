@@ -1,0 +1,73 @@
+{{define "content"}}{{$s := .Body}}{{$f := $s.Form}}
+<div class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="sub">Changes apply right away. Settings fixed in the <code>.env</code> file are shown but can only be changed there.</p>
+  </div>
+</div>
+
+<div class="settings">
+  <section class="card section" aria-labelledby="ai-h">
+    <h2 id="ai-h">AI code review</h2>
+    <p class="muted">Optional. The AI reads the code that imports a vulnerable package and decides whether the vulnerable feature is actually used. Without it, any import counts as a problem. Each answer is saved, so re-analyses don't cost extra.</p>
+    <dl class="kv"><dt>Status</dt><dd>{{if $s.AIName}}<span class="status"><span class="dot dot-on"></span>On</span> · {{$s.AIName}}{{else}}<span class="status"><span class="dot"></span>Off</span>{{end}}</dd></dl>
+    <form method="post" action="/settings/ai" class="form form-grid">
+      <label for="provider">Provider</label>
+      <select id="provider" name="provider" {{if index $f.Pinned "AI_PROVIDER"}}disabled{{end}}>
+        <option value="off" {{if not $f.AIProvider}}selected{{end}}>Off (free, import-based rule)</option>
+        {{range $s.Providers}}<option value="{{.}}" {{if eq . $f.AIProvider}}selected{{end}}>{{.}}{{if eq . "ollama"}} (free, runs on this computer){{end}}{{if eq . "custom"}} (any OpenAI-compatible API){{end}}</option>{{end}}
+      </select>
+      <label for="model">Model name</label>
+      <input id="model" name="model" value="{{$f.AIModel}}" placeholder="the model name your provider uses" {{if index $f.Pinned "AI_MODEL"}}disabled{{end}}>
+      <label for="api_key">API key</label>
+      <input id="api_key" name="api_key" type="password" autocomplete="off" placeholder="{{if $f.AIKeySet}}saved · leave empty to keep{{else}}not needed for ollama / lmstudio{{end}}" {{if index $f.Pinned "AI_API_KEY"}}disabled{{end}}>
+      <label for="base_url">API address</label>
+      <input id="base_url" name="base_url" value="{{$f.AIBaseURL}}" placeholder="only for custom, e.g. https://my-ai.example.com/v1" {{if index $f.Pinned "AI_BASE_URL"}}disabled{{end}}>
+      <span></span><div><button class="btn btn-primary" type="submit">Save AI settings</button></div>
+    </form>
+  </section>
+
+  <section class="card section" aria-labelledby="email-h">
+    <h2 id="email-h">Email alerts</h2>
+    <p class="muted">When auto mode finds a new vulnerability in your code, you get one email per check with where it's used, why it matters, how to fix it and the sources. Gmail works with an <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">app password</a>.</p>
+    <dl class="kv"><dt>Status</dt><dd>{{if $s.EmailOn}}<span class="status"><span class="dot dot-on"></span>On</span> · sends to {{range $i, $to := $s.EmailTo}}{{if $i}}, {{end}}{{$to}}{{end}}{{else}}<span class="status"><span class="dot"></span>Off</span>{{end}}</dd></dl>
+    <form method="post" action="/settings/email" class="form form-grid">
+      <label for="to">Send alerts to</label>
+      <input id="to" name="to" value="{{range $i, $to := $f.EmailTo}}{{if $i}}, {{end}}{{$to}}{{end}}" placeholder="you@company.com, teammate@company.com" {{if index $f.Pinned "ALERT_EMAIL_TO"}}disabled{{end}}>
+      <label for="host">Mail server</label>
+      <input id="host" name="host" value="{{$f.SMTPHost}}" placeholder="smtp.gmail.com" {{if index $f.Pinned "SMTP_HOST"}}disabled{{end}}>
+      <label for="port">Port</label>
+      <input id="port" name="port" value="{{if $f.SMTPPort}}{{$f.SMTPPort}}{{end}}" inputmode="numeric" placeholder="587" {{if index $f.Pinned "SMTP_PORT"}}disabled{{end}}>
+      <label for="username">Username</label>
+      <input id="username" name="username" value="{{$f.SMTPUsername}}" placeholder="you@gmail.com" autocomplete="off" {{if index $f.Pinned "SMTP_USERNAME"}}disabled{{end}}>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="off" placeholder="{{if $f.SMTPPasswordSet}}saved · leave empty to keep{{else}}app password{{end}}" {{if index $f.Pinned "SMTP_PASSWORD"}}disabled{{end}}>
+      <label for="from">Send from</label>
+      <input id="from" name="from" value="{{$f.EmailFrom}}" placeholder="defaults to the username" {{if index $f.Pinned "ALERT_EMAIL_FROM"}}disabled{{end}}>
+      <span></span>
+      <div class="actions">
+        <button class="btn btn-primary" type="submit">Save email settings</button>
+        {{if $s.EmailOn}}<button class="btn" type="submit" name="action" value="off">Turn off email</button>{{end}}
+      </div>
+    </form>
+    {{if $s.EmailOn}}<form method="post" action="/settings/test-email" style="margin-top:12px;"><button class="btn" type="submit">Send test email</button></form>{{end}}
+  </section>
+
+  <section class="card section" aria-labelledby="auto-h">
+    <h2 id="auto-h">Automatic checking</h2>
+    <p class="muted">New vulnerabilities are downloaded from OSV.dev, which includes the GitHub Advisory Database and links to the NVD, then matched against every repository with auto mode on.</p>
+    <dl class="kv">
+      <dt>New vulnerabilities</dt><dd>checked every {{human $s.SyncInterval}}</dd>
+      <dt>Last check</dt><dd>{{if $s.LastCheck}}{{ago $s.LastCheck}}{{else}}not yet{{end}}</dd>
+      <dt>Known vulnerabilities</dt><dd>{{$s.Advisories}} (npm)</dd>
+      <dt>Your code changes</dt><dd>{{if $s.Webhooks}}picked up instantly (GitHub webhooks){{else}}checked every {{human $s.PollInterval}}{{end}}</dd>
+    </dl>
+  </section>
+
+  <section class="card section" aria-labelledby="gh-h">
+    <h2 id="gh-h">GitHub repositories</h2>
+    <p class="muted">VulnRadar only reads the repositories you select, and never changes them.</p>
+    {{if .InstallURL}}<a class="btn" style="margin-top:8px;" href="{{.InstallURL}}/installations/new" target="_blank" rel="noopener">Add or remove repositories</a>{{end}}
+  </section>
+</div>
+{{end}}

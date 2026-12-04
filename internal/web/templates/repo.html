@@ -1,0 +1,76 @@
+{{define "content"}}{{$d := .Body}}{{$c := $d.Card}}{{$next := printf "/repos/%d" $c.Repo.ID}}
+<p style="margin:0 0 10px;"><a href="/">← All repositories</a></p>
+<div class="page-head">
+  <div>
+    <h1>{{$c.Repo.FullName}}</h1>
+    <p class="sub">
+      {{if $c.Busy}}<span class="spinner" aria-hidden="true"></span> Analyzing… this page updates by itself.
+      {{else if $c.Repo.LastScanAt}}Analyzed {{ago $c.Repo.LastScanAt}}{{if $c.Repo.HeadSHA}} at commit <code>{{short $c.Repo.HeadSHA}}</code>{{end}}
+      {{else}}Not analyzed yet{{end}}
+      · <a href="https://github.com/{{$c.Repo.FullName}}" target="_blank" rel="noopener">View on GitHub</a>
+    </p>
+  </div>
+  <div class="actions">
+    {{template "autoSwitch" (dict "Repo" $c.Repo "Next" $next)}}
+    {{template "analyzeButton" (dict "Repo" $c.Repo "Busy" $c.Busy "Next" $next "Primary" true)}}
+  </div>
+</div>
+
+<div class="stats">
+  <div class="card stat"><div class="stat-label">Problems in your code</div><div class="stat-value">{{$c.Affected}}</div></div>
+  {{range $c.Counts}}<div class="card stat"><div class="stat-label">{{.Level}}</div><div class="stat-value">{{.N}}</div></div>{{end}}
+  <div class="card stat"><div class="stat-label">In unused packages</div><div class="stat-value">{{$c.Unused}}</div></div>
+</div>
+
+<nav class="tabs" aria-label="Findings">
+  <a href="{{$next}}" {{if not $d.ShowUnused}}class="active" aria-current="page"{{end}}>Affects your code<span class="count">{{$c.Affected}}</span></a>
+  <a href="{{$next}}?show=unused" {{if $d.ShowUnused}}class="active" aria-current="page"{{end}}>Not used by your code<span class="count">{{$c.Unused}}</span></a>
+</nav>
+
+{{if $d.ShowUnused}}<p class="muted" style="margin:-4px 0 16px;">These packages are installed (usually pulled in by another package), but none of your source files import them directly. Lower risk, still worth updating.</p>{{end}}
+
+{{range $d.Groups}}{{$g := .}}
+<section class="card pkg" aria-label="{{.Name}}">
+  <div class="pkg-head">
+    <div>
+      <div class="pkg-name">{{.Name}}@{{.Version}}</div>
+      <div class="chips" style="margin-top:6px;">
+        <span class="chip {{sevClass .Worst}}">Worst: {{.Worst}}</span>
+        <span class="chip sev-unknown">{{plural (len .Findings) "vulnerability" "vulnerabilities"}}</span>
+      </div>
+    </div>
+    {{if .Fix}}<div class="fix">Fix: upgrade to <strong>{{.Fix}}</strong> or later<br><code>npm install {{.Name}}@{{.Fix}}</code></div>{{end}}
+  </div>
+  {{if .Places}}
+  <div class="places">Used in your code:
+    {{range .Places}}<a href="{{codeURL $g.First .}}" target="_blank" rel="noopener">{{.Path}}:{{.Line}}</a>{{end}}
+  </div>
+  {{end}}
+  {{range .Findings}}{{$f := .}}
+  <details class="adv">
+    <summary>
+      <span class="chip {{sevClass .Severity}}">{{severity .Severity}}</span>
+      <span class="adv-title">{{if .Summary}}{{.Summary}}{{else}}{{.AdvisoryID}}{{end}}</span>
+      <span class="adv-id">{{.AdvisoryID}}</span>
+    </summary>
+    <div class="adv-body">
+      <dl>
+        <dt>Why it matters here</dt><dd>{{.Reason}}</dd>
+        {{if .FixVersion}}<dt>Fixed in</dt><dd>{{.FixVersion}}</dd>{{end}}
+        {{if .Evidence}}<dt>Code that uses it</dt>
+        <dd>{{range .Evidence}}<a href="{{codeURL $f .}}" target="_blank" rel="noopener"><code>{{.Path}}:{{.Line}}</code></a>{{if .Snippet}}<pre class="snippet">{{.Snippet}}</pre>{{end}}{{end}}</dd>{{end}}
+        {{if .Sources}}<dt>Sources</dt><dd class="sources">{{range .Sources}}<a href="{{.}}" target="_blank" rel="noopener">{{.}}</a>{{end}}</dd>{{end}}
+      </dl>
+    </div>
+  </details>
+  {{end}}
+</section>
+{{else}}
+<div class="card empty">
+  {{if $c.Busy}}<h2>Analyzing…</h2><p>Results appear here in a few seconds.</p>
+  {{else if not $c.Repo.LastScanAt}}<h2>Not analyzed yet</h2><p>Click <strong>Analyze now</strong> to check this repository.</p>
+  {{else if $d.ShowUnused}}<h2>Nothing here</h2><p>No known vulnerabilities in packages your code doesn't use.</p>
+  {{else}}<h2>No known problems in your code</h2><p>None of the known vulnerabilities in your packages affect code that this repository uses. Auto mode keeps watching for new ones.</p>{{end}}
+</div>
+{{end}}
+{{end}}
