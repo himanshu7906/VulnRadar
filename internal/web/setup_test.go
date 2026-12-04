@@ -169,6 +169,15 @@ func TestHashedPasswordSignIn(t *testing.T) {
 	if rec := c.do("GET", "/settings", nil); rec.Code != http.StatusOK {
 		t.Fatalf("right password: %d", rec.Code)
 	}
+	// A password set in .env resets a forgotten wizard password.
+	b.live.DashboardPass = "reset-from-env"
+	if rec := c.do("GET", "/settings", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("old wizard password should stop working: %d", rec.Code)
+	}
+	c.pass = "reset-from-env"
+	if rec := c.do("GET", "/settings", nil); rec.Code != http.StatusOK {
+		t.Fatalf(".env password should win: %d", rec.Code)
+	}
 }
 
 func TestSaveAISettings(t *testing.T) {

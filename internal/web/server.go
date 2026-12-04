@@ -150,10 +150,10 @@ func signedIn(r *http.Request, live Live) bool {
 	}
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(live.DashboardUser)) == 1
 	var passOK bool
-	if live.DashboardPassHash != "" {
-		passOK = bcrypt.CompareHashAndPassword([]byte(live.DashboardPassHash), []byte(pass)) == nil
-	} else {
+	if live.DashboardPass != "" { // .env wins, so a forgotten wizard password can be reset
 		passOK = subtle.ConstantTimeCompare([]byte(pass), []byte(live.DashboardPass)) == 1
+	} else {
+		passOK = bcrypt.CompareHashAndPassword([]byte(live.DashboardPassHash), []byte(pass)) == nil
 	}
 	return userOK && passOK
 }
