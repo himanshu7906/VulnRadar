@@ -1,26 +1,38 @@
 # Setting up VulnRadar
 
-About 5 minutes. You need a GitHub account and one of the following:
+About 5 minutes. All you need is a GitHub account.
 
-- **Go 1.27+** ([download](https://go.dev/dl/)), or
-- **Docker**.
+## 1. Download
 
-## 1. Get the code
+Get the file for your system from the [latest release](https://github.com/himanshu7906/VulnRadar/releases/latest):
+
+| System | File |
+|---|---|
+| Windows | `vulnradar_<version>_windows_x86_64.zip` |
+| Mac (Apple Silicon, M1 or newer) | `vulnradar_<version>_macos_arm64.tar.gz` |
+| Mac (Intel) | `vulnradar_<version>_macos_x86_64.tar.gz` |
+| Linux | `vulnradar_<version>_linux_x86_64.tar.gz` (or `_arm64` for Raspberry Pi and ARM servers) |
+
+## 2. Start it
+
+- **Windows:** unzip, then double-click `vulnradar.exe`. If SmartScreen warns about an unknown app, click **More info → Run anyway**.
+- **Mac:** unpack, then in Terminal run `xattr -d com.apple.quarantine ./vulnradar` once (the app isn't signed by Apple yet), then `./vulnradar`.
+- **Linux:** unpack, then run `./vulnradar`.
+- **Docker:** `docker run -p 8080:8080 -v radar-data:/data ghcr.io/himanshu7906/vulnradar:latest`
+
+Keep the window open while VulnRadar runs. It stores everything in `radar.db` next to where you start it.
+
+The first start downloads the vulnerability database. This takes a few minutes, longer on a slow connection; the dashboard says so while it's downloading.
+
+<details>
+<summary>Run from source instead (needs Go 1.27+)</summary>
 
 ```bash
 git clone https://github.com/himanshu7906/VulnRadar.git
 cd VulnRadar
+go run ./cmd/radar        # Windows: .\start.ps1
 ```
-
-## 2. Start it
-
-| System | Command |
-|---|---|
-| Windows (PowerShell) | `.\start.ps1` |
-| macOS / Linux | `go run ./cmd/radar` |
-| Docker | `docker build -t vulnradar . && docker run -p 8080:8080 -v radar-data:/data vulnradar` |
-
-The first start downloads the vulnerability database. This takes about a minute.
+</details>
 
 ## 3. Finish setup in the browser
 
@@ -47,11 +59,7 @@ Every setting can also come from environment variables. This is useful on server
 cp .env.example .env    # Windows: Copy-Item .env.example .env
 ```
 
-Edit `.env`. Each line is explained in [`.env.example`](.env.example). Then load it and start:
-
-- **Windows:** `.\start.ps1`. It reads `.env` for you.
-- **macOS / Linux:** `set -a; . ./.env; set +a; go run ./cmd/radar`
-- **Docker:** add `--env-file .env` to `docker run`.
+Edit `.env`. Each line is explained in [`.env.example`](.env.example). Keep `.env` in the folder you start VulnRadar from; it's read automatically on start. With Docker, add `--env-file .env` to `docker run` instead.
 
 A value set in `.env` wins over the setup page and shows as locked in Settings.
 

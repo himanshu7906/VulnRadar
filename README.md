@@ -48,11 +48,17 @@ internal/web         webhook endpoint, dashboard (basic auth), health check
 
 ## Run
 
+[![CI](https://github.com/himanshu7906/VulnRadar/actions/workflows/ci.yml/badge.svg)](https://github.com/himanshu7906/VulnRadar/actions/workflows/ci.yml)
+
 **Step-by-step guide: [SETUP.md](SETUP.md).**
 
+**Download** the file for your system from the [latest release](https://github.com/himanshu7906/VulnRadar/releases/latest) (Windows, macOS, Linux), unzip it, and run `vulnradar`. Or use Docker:
+
 ```powershell
-go run ./cmd/radar      # or run the built binary
+docker run -p 8080:8080 -v radar-data:/data ghcr.io/himanshu7906/vulnradar:latest
 ```
+
+From source: `go run ./cmd/radar`.
 
 On first start your browser opens a **setup wizard** (the link is also printed in the window):
 
@@ -67,14 +73,17 @@ AI review and email alerts are set on the **Settings** page; changes apply witho
 - Dashboard: `http://localhost:8080/`
 - Health check: `/healthz`
 
-Docker:
-
-```powershell
-docker build -t vulnradar .
-docker run -p 8080:8080 -v radar-data:/data vulnradar   # the setup link is printed in the container log
-```
 
 Back up the database continuously with [Litestream](https://litestream.io) to S3 or R2.
+
+## Release
+
+Push a version tag and GitHub Actions publishes the downloads and the Docker image:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
 
 ## Test
 

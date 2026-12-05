@@ -1,0 +1,56 @@
+# Builds the downloadable files for a GitHub Release.
+# Run by .github/workflows/release.yml when a tag like v0.1.0 is pushed.
+# Try locally (no upload): goreleaser release --snapshot --clean
+version: 2
+
+project_name: vulnradar
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: vulnradar
+    main: ./cmd/radar
+    binary: vulnradar
+    env:
+      - CGO_ENABLED=0 # pure-Go SQLite: one static file, no C compiler needed
+    goos: [windows, linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - id: vulnradar
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    # vulnradar_0.1.0_windows_x86_64.zip, vulnradar_0.1.0_macos_arm64.tar.gz, ...
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_
+      {{- if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_
+      {{- if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}
+    files:
+      - README.md
+      - SETUP.md
+      - LICENSE
+      - .env.example
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+
+release:
+  footer: |
+    **Install:** download the file for your system, unzip it, and run `vulnradar` (on Windows, double-click `vulnradar.exe`).
+    Your browser opens the setup page. Full guide: [SETUP.md](https://github.com/himanshu7906/VulnRadar/blob/main/SETUP.md).
+
+    **Docker:** `docker run -p 8080:8080 -v radar-data:/data ghcr.io/himanshu7906/vulnradar:{{ .Version }}`

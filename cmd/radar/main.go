@@ -34,15 +34,38 @@ import (
 	"vulnradar/internal/web"
 )
 
+// version is set at release build time with -ldflags "-X main.version=v1.2.3".
+var version = "dev"
+
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Println("VulnRadar", version)
+		return
+	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log.Info("starting VulnRadar", "version", version)
 	if err := run(log); err != nil {
 		log.Error("VulnRadar stopped", "err", err)
+		waitBeforeClosing()
 		os.Exit(1)
 	}
 }
 
+// waitBeforeClosing keeps a double-clicked Windows console open so the error can be read.
+func waitBeforeClosing() {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	fmt.Print("\nPress Enter to close this window.")
+	_, _ = fmt.Scanln() // returns at once when there is no console input
+}
+
 func run(log *slog.Logger) error {
+	if n, err := config.LoadDotEnv(config.DotEnvFile); err != nil {
+		return err
+	} else if n > 0 {
+		log.Info("read settings from .env", "values", n)
+	}
 	boot, err := config.LoadBootstrap(os.Getenv)
 	if err != nil {
 		return err
