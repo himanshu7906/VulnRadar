@@ -191,6 +191,8 @@ const KVKeyLastAdvisoryCheck = "last_advisory_check"
 // Lockfiles, source files and paths.
 var (
 	NPMLockfiles        = []string{"package-lock.json", "npm-shrinkwrap.json"}
+	YarnLockfiles       = []string{"yarn.lock"}
+	PNPMLockfiles       = []string{"pnpm-lock.yaml"}
 	SourceExtensions    = []string{".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte"}
 	IgnoredPathSegments = []string{"node_modules/", "dist/", "build/", ".next/", "coverage/", "vendor/"}
 	SyncEcosystems      = []string{EcosystemNPM}

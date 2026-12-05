@@ -7,7 +7,7 @@ One Go binary + one SQLite file. No Redis, no Postgres, no repo cloning by defau
 ## How it works
 
 1. **Connect GitHub.** An admin installs the GitHub App and picks *Only select repositories*. Each selected repo gets a `scan` job.
-2. **Inventory.** A scan fetches only the lockfile through the GitHub API (no clone) and stores every resolved `package@version`.
+2. **Inventory.** A scan fetches only the lockfile (`package-lock.json`, `yarn.lock` or `pnpm-lock.yaml`) through the GitHub API (no clone) and stores every resolved `package@version`.
 3. **Watch your code.** On a push to the default branch, the webhook checks the changed files; only a lockfile change triggers a rescan.
 4. **Watch advisories.** The first start imports the full OSV database for each ecosystem, then every 15 minutes it downloads only the advisories that changed.
 5. **Fan out.** A changed advisory → which repos use that package? → one `impact` job per affected repo.
@@ -35,7 +35,7 @@ cmd/radar            main: wires everything, runs the HTTP server, workers and s
 internal/config      every constant + env config (single place to tune)
 internal/domain      shared types
 internal/githubapp   webhook signature/payloads, App JWT, installation tokens, file + tarball reads
-internal/lockfile    lockfile parsers (npm v1/v2/v3); add ecosystems by implementing Parser
+internal/lockfile    lockfile parsers (npm, Yarn, pnpm); add ecosystems by implementing Parser
 internal/osv         OSV parsing, range evaluation, full + delta sync
 internal/matcher     dependency × advisory matching
 internal/reach       import detection with file:line snippets
@@ -93,7 +93,7 @@ go test ./...
 
 ## MVP limits / next steps
 
-- Only the **npm** ecosystem, and only **root-level** lockfiles (no monorepo sub-folders yet). Add `pip`, `go.mod`, Maven and others by implementing `lockfile.Parser` and adding the ecosystem to `config.SyncEcosystems`.
+- Only the **npm** ecosystem (`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` from Yarn 1 or 2+, `pnpm-lock.yaml` v5 to v9), and only **root-level** lockfiles (no monorepo sub-folders yet). Add `pip`, `go.mod`, Maven and others by implementing `lockfile.Parser` and adding the ecosystem to `config.SyncEcosystems`.
 - Reachability is **import-level**. Function-level call paths (tree-sitter / Semgrep) would be the next step.
 - Dashboard auth is a single basic-auth user. Sign-in with GitHub OAuth would be next.
 - Teams and Jira notifiers are not built yet; they plug into `notify.Notifier`.

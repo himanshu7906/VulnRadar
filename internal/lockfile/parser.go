@@ -28,7 +28,7 @@ func NewRegistry(parsers ...Parser) *Registry {
 
 // DefaultRegistry returns every built-in parser.
 func DefaultRegistry() *Registry {
-	return NewRegistry(NPM{})
+	return NewRegistry(NPM{}, Yarn{}, PNPM{})
 }
 
 // Find returns the parser for a file path, or nil.
