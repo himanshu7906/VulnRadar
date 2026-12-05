@@ -24,9 +24,11 @@ import (
 	"vulnradar/internal/config"
 	"vulnradar/internal/engine"
 	"vulnradar/internal/githubapp"
+	"vulnradar/internal/httpx"
 	"vulnradar/internal/lockfile"
 	"vulnradar/internal/osv"
 	"vulnradar/internal/poll"
+	"vulnradar/internal/schedule"
 	"vulnradar/internal/settings"
 	"vulnradar/internal/store"
 	"vulnradar/internal/web"
@@ -65,7 +67,7 @@ func run(log *slog.Logger) error {
 		Settings:  settings.New(db, os.Getenv),
 		Cache:     db,
 		Bootstrap: boot,
-		HTTP:      &http.Client{Timeout: config.HTTPClientTimeout},
+		HTTP:      httpx.NewClient(config.HTTPClientTimeout),
 		Log:       log,
 	}
 	if err := rt.Reload(ctx); err != nil {
@@ -82,7 +84,7 @@ func run(log *slog.Logger) error {
 	rt.Poller = poller
 	syncer := &osv.Syncer{
 		Store:      db,
-		HTTP:       &http.Client{Timeout: config.LargeDownloadTimeout},
+		HTTP:       httpx.NewClient(config.LargeDownloadTimeout),
 		BaseURL:    config.OSVBaseURL,
 		Ecosystems: config.SyncEcosystems,
 		Log:        log,
@@ -125,14 +127,15 @@ func run(log *slog.Logger) error {
 	}()
 	go func() {
 		defer wg.Done()
-		every(ctx, boot.PollInterval, func() {
+		schedule.Run(ctx, boot.PollInterval, config.SyncRetryMinDelay, func() error {
 			res, err := poller.Poll(ctx)
 			if err != nil && ctx.Err() == nil {
-				log.Warn("check github repos", "err", err)
+				log.Warn("check github repos (will retry)", "err", err)
 			}
 			if res != (poll.Result{}) {
 				log.Info("github repos checked", "added", res.Added, "removed", res.Removed, "lockfiles_changed", res.Changed)
 			}
+			return err
 		})
 	}()
 
@@ -204,29 +207,15 @@ func openBrowser(url string) error {
 	return cmd.Start()
 }
 
-// every runs fn now and then at each interval until ctx ends.
-func every(ctx context.Context, interval time.Duration, fn func()) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		fn()
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
 // runSyncLoop syncs OSV now and then every interval, queueing impact jobs for changed advisories.
 func runSyncLoop(ctx context.Context, syncer *osv.Syncer, eng *engine.Engine, db *store.Store, interval time.Duration, log *slog.Logger) {
-	every(ctx, interval, func() {
+	schedule.Run(ctx, interval, config.SyncRetryMinDelay, func() error {
 		res, err := syncer.Sync(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
-				log.Error("advisory sync", "err", err)
+				log.Error("advisory sync failed (will retry soon)", "err", err)
 			}
-			return
+			return err
 		}
 		if kvErr := db.SetKV(ctx, config.KVKeyLastAdvisoryCheck, time.Now().UTC().Format(time.RFC3339)); kvErr != nil {
 			log.Error("record advisory check time", "err", kvErr)
@@ -241,6 +230,7 @@ func runSyncLoop(ctx context.Context, syncer *osv.Syncer, eng *engine.Engine, db
 				log.Error("queue impact jobs", "err", err)
 			}
 		}
+		return nil
 	})
 }
 

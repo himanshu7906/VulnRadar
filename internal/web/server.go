@@ -199,6 +199,7 @@ type pageData struct {
 	Flash      string
 	FlashError string
 	Refresh    bool // reload every few seconds while an analysis runs
+	DBLoading  bool // no advisories downloaded yet, so "no problems" would be a false all-clear
 	InstallURL string
 	Body       any
 }
@@ -244,14 +245,27 @@ func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
 		all = append(all, affected...)
 		anyBusy = anyBusy || busy[repo.ID]
 	}
+	loading, err := s.advisoriesMissing(ctx)
+	if err != nil {
+		s.serverError(w, "count advisories", err)
+		return
+	}
 	s.render(w, "repos.html", pageData{
-		Title: "Repositories", Nav: "repos", Flash: flashMessages[r.URL.Query().Get("msg")], Refresh: anyBusy,
+		Title: "Repositories", Nav: "repos", Flash: flashMessages[r.URL.Query().Get("msg")],
+		Refresh: anyBusy || (loading && len(repos) > 0), DBLoading: loading,
 		Body: struct {
 			Repos    []repoCard
 			Affected int
 			Counts   []severityCount
 		}{cards, len(all), severityCounts(all)},
 	})
+}
+
+// advisoriesMissing reports whether the vulnerability database is still empty
+// (first download not finished or failed), so no scan result can be trusted yet.
+func (s *Server) advisoriesMissing(ctx context.Context) (bool, error) {
+	n, err := s.Store.AdvisoryCount(ctx)
+	return n == 0, err
 }
 
 // repoFromPath loads the active repo named by {id}, writing a 404 when it does not exist.
@@ -289,6 +303,11 @@ func (s *Server) handleRepo(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "load analysis status", err)
 		return
 	}
+	loading, err := s.advisoriesMissing(ctx)
+	if err != nil {
+		s.serverError(w, "count advisories", err)
+		return
+	}
 	affected, unused := splitByVerdict(findings)
 	showUnused := r.URL.Query().Get("show") == "unused"
 	shown := affected
@@ -296,7 +315,8 @@ func (s *Server) handleRepo(w http.ResponseWriter, r *http.Request) {
 		shown = unused
 	}
 	s.render(w, "repo.html", pageData{
-		Title: repo.FullName, Nav: "repos", Flash: flashMessages[r.URL.Query().Get("msg")], Refresh: busy[repo.ID],
+		Title: repo.FullName, Nav: "repos", Flash: flashMessages[r.URL.Query().Get("msg")],
+		Refresh: busy[repo.ID] || loading, DBLoading: loading,
 		Body: struct {
 			Card       repoCard
 			ShowUnused bool

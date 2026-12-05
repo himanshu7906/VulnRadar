@@ -1,4 +1,4 @@
-{{define "content"}}{{$d := .Body}}{{$install := .InstallURL}}
+{{define "content"}}{{$d := .Body}}{{$loading := .DBLoading}}{{$install := .InstallURL}}
 <div class="page-head">
   <div>
     <h1>Your repositories</h1>
@@ -32,6 +32,8 @@
       {{if .Affected}}
         <div class="chips">{{range .Counts}}<span class="chip {{sevClass .Level}}">{{.N}} {{.Level}}</span>{{end}}</div>
         <div class="repo-meta"><a href="/repos/{{.Repo.ID}}">{{plural .Affected "problem" "problems"}} affect your code →</a></div>
+      {{else if $loading}}
+        <span class="chip">Waiting for the vulnerability database</span>
       {{else if .Repo.LastScanAt}}
         <span class="chip chip-ok">No known problems in your code</span>
         {{if .Unused}}<div class="repo-meta">{{plural .Unused "issue" "issues"}} in packages your code doesn't use</div>{{end}}

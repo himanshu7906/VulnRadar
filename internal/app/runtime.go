@@ -12,12 +12,14 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
 	"vulnradar/internal/config"
 	"vulnradar/internal/domain"
 	"vulnradar/internal/githubapp"
+	"vulnradar/internal/httpx"
 	"vulnradar/internal/notify"
 	"vulnradar/internal/poll"
 	"vulnradar/internal/settings"
@@ -28,6 +30,11 @@ import (
 // ErrGitHubNotConnected is returned by GitHub operations before the wizard has run.
 var ErrGitHubNotConnected = errors.New("no GitHub App connected yet: finish setup in the dashboard")
 
+// RepoPoller lists the repositories selected on GitHub and records changes.
+type RepoPoller interface {
+	Poll(ctx context.Context) (poll.Result, error)
+}
+
 // Runtime owns the current settings and the components built from them.
 type Runtime struct {
 	Settings  *settings.Settings
@@ -35,7 +42,9 @@ type Runtime struct {
 	Bootstrap config.Bootstrap
 	HTTP      *http.Client
 	Log       *slog.Logger
-	Poller    *poll.Poller // set after construction; used by SyncRepos
+	Poller    RepoPoller // set after construction; used by SyncRepos
+	// RepoSyncDelay is the first pause between SyncRepos retries (default config.RepoSyncRetryDelay).
+	RepoSyncDelay time.Duration
 	// GitHubAPI is the REST base URL (overridable in tests).
 	GitHubAPI string
 
@@ -116,7 +125,7 @@ func newJudge(ai config.AIConfig) (verdict.Judge, string) {
 	case ai.Provider == config.AIProviderAnthropic:
 		return verdict.NewClaudeJudge(ai.APIKey, ai.Model), "anthropic · " + ai.Model
 	default:
-		client := &http.Client{Timeout: config.AIRequestTimeout}
+		client := httpx.NewClient(config.AIRequestTimeout)
 		return verdict.NewOpenAIJudge(ai.BaseURL, ai.APIKey, ai.Model, client), ai.Provider + " · " + ai.Model
 	}
 }
@@ -283,12 +292,33 @@ func (r *Runtime) CompleteGitHubApp(ctx context.Context, code string) error {
 }
 
 // SyncRepos implements web.Backend: it picks up repos selected on GitHub right away.
+// It retries a few times because this runs right after the GitHub install, where a
+// slow network would otherwise leave the user looking at an empty dashboard.
 func (r *Runtime) SyncRepos(ctx context.Context) error {
 	if r.Poller == nil {
 		return nil
 	}
-	_, err := r.Poller.Poll(ctx)
-	return err
+	delay := r.RepoSyncDelay
+	if delay <= 0 {
+		delay = config.RepoSyncRetryDelay
+	}
+	var err error
+	for attempt := 1; attempt <= config.RepoSyncAttempts; attempt++ {
+		if _, err = r.Poller.Poll(ctx); err == nil {
+			return nil
+		}
+		if attempt == config.RepoSyncAttempts {
+			break
+		}
+		r.Log.Warn("list github repos failed, retrying", "attempt", attempt, "err", err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
+	return fmt.Errorf("list github repos after %d tries: %w", config.RepoSyncAttempts, err)
 }
 
 func randomHex(n int) (string, error) {

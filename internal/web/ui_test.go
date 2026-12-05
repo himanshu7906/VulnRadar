@@ -82,6 +82,33 @@ func TestRepoListShowsCountsAndActions(t *testing.T) {
 	}
 }
 
+func TestNoAllClearBeforeAdvisoriesDownloaded(t *testing.T) {
+	h, s := newServer(t)
+	ctx := context.Background()
+	if err := s.UpsertRepo(ctx, domain.Repo{ID: 12, InstallationID: 5, FullName: "acme/empty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkScanned(ctx, 12); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/repos/12"} {
+		_, body := get(t, h, path)
+		if strings.Contains(body, "No known problems") {
+			t.Errorf("%s claims the code is safe before any advisory was downloaded", path)
+		}
+		if !strings.Contains(body, "downloading the vulnerability database") {
+			t.Errorf("%s should say the vulnerability database is still downloading", path)
+		}
+	}
+
+	if err := s.UpsertAdvisories(ctx, []domain.AdvisoryRecord{{ID: "GHSA-1", Raw: []byte(`{"id":"GHSA-1"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := get(t, h, "/"); !strings.Contains(body, "No known problems") || strings.Contains(body, "downloading the vulnerability database") {
+		t.Error("once advisories exist, a clean repo should show the all-clear")
+	}
+}
+
 func TestRepoReportGroupsByPackage(t *testing.T) {
 	h, s := newServer(t)
 	seed(t, s)

@@ -59,7 +59,7 @@ const (
 	DefaultJobPollInterval = 2 * time.Second
 	DefaultJobTimeout      = 10 * time.Minute
 	HTTPClientTimeout      = 60 * time.Second
-	LargeDownloadTimeout   = 10 * time.Minute
+	LargeDownloadTimeout   = 60 * time.Minute // upper bound; stalls are caught by DownloadStallTimeout
 	ShutdownTimeout        = 15 * time.Second
 )
 
@@ -173,6 +173,16 @@ const (
 	RouteAnalyzeAll  = "/analyze-all"
 	RouteSettings    = "/settings"
 	RouteTestEmail   = "/settings/test-email"
+)
+
+// Slow / flaky network handling.
+const (
+	TLSHandshakeTimeout   = 30 * time.Second // Go's default 10 s fails on slow links
+	DownloadStallTimeout  = 90 * time.Second // abort a download that sends no data this long
+	DownloadProgressBytes = 25 << 20         // log large-download progress every 25 MB
+	SyncRetryMinDelay     = time.Minute      // first retry after a failed advisory sync (doubles up to the sync interval)
+	RepoSyncAttempts      = 3                // tries to list repos right after the GitHub install
+	RepoSyncRetryDelay    = 3 * time.Second  // pause between those tries (doubles)
 )
 
 // KVKeyLastAdvisoryCheck stores when the advisory sources were last checked (RFC 3339).

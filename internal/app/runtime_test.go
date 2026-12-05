@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,10 +14,12 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
 	"vulnradar/internal/config"
+	"vulnradar/internal/poll"
 	"vulnradar/internal/settings"
 	"vulnradar/internal/store"
 )
@@ -104,5 +107,31 @@ func TestCompleteGitHubApp(t *testing.T) {
 	live := r.Live()
 	if !live.GitHubReady || live.InstallURL != "https://github.com/apps/radar" || len(live.WebhookSecret) == 0 || r.GitHub() == nil {
 		t.Fatalf("app not connected: %+v", live)
+	}
+}
+
+type flakyPoller struct{ fails, calls int }
+
+func (f *flakyPoller) Poll(context.Context) (poll.Result, error) {
+	f.calls++
+	if f.calls <= f.fails {
+		return poll.Result{}, errors.New("TLS handshake timeout")
+	}
+	return poll.Result{Added: 1}, nil
+}
+
+func TestSyncReposRetriesTransientErrors(t *testing.T) {
+	r := newRuntime(t, nil)
+	r.RepoSyncDelay = time.Millisecond
+	p := &flakyPoller{fails: 2}
+	r.Poller = p
+	if err := r.SyncRepos(context.Background()); err != nil || p.calls != 3 {
+		t.Fatalf("err=%v calls=%d", err, p.calls)
+	}
+
+	p = &flakyPoller{fails: 99}
+	r.Poller = p
+	if err := r.SyncRepos(context.Background()); err == nil || p.calls != config.RepoSyncAttempts {
+		t.Fatalf("should give up after %d tries: err=%v calls=%d", config.RepoSyncAttempts, err, p.calls)
 	}
 }

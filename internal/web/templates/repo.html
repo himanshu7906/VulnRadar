@@ -68,6 +68,7 @@
 {{else}}
 <div class="card empty">
   {{if $c.Busy}}<h2>Analyzing…</h2><p>Results appear here in a few seconds.</p>
+  {{else if $.DBLoading}}<h2>Waiting for the vulnerability database</h2><p>This repository is checked again automatically as soon as the download finishes.</p>
   {{else if not $c.Repo.LastScanAt}}<h2>Not analyzed yet</h2><p>Click <strong>Analyze now</strong> to check this repository.</p>
   {{else if $d.ShowUnused}}<h2>Nothing here</h2><p>No known vulnerabilities in packages your code doesn't use.</p>
   {{else}}<h2>No known problems in your code</h2><p>None of the known vulnerabilities in your packages affect code that this repository uses. Auto mode keeps watching for new ones.</p>{{end}}

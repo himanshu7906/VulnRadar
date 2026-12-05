@@ -12,6 +12,7 @@ import (
 
 	"vulnradar/internal/config"
 	"vulnradar/internal/domain"
+	"vulnradar/internal/httpx"
 )
 
 // AdvisoryStore is the persistence the syncer needs.
@@ -29,6 +30,8 @@ type Syncer struct {
 	BaseURL    string
 	Ecosystems []string
 	Log        *slog.Logger
+	// StallTimeout aborts a download that sends no data this long (default config.DownloadStallTimeout).
+	StallTimeout time.Duration
 }
 
 // SyncResult reports what one sync pass changed.
@@ -123,7 +126,9 @@ func (s *Syncer) fetch(ctx context.Context, url string, limit int64) ([]byte, er
 // fullImport downloads all.zip to a temp file (zip needs random access) and imports every record.
 func (s *Syncer) fullImport(ctx context.Context, eco string) (time.Time, error) {
 	url := fmt.Sprintf("%s/%s/%s", s.BaseURL, eco, config.OSVAllZipName)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	dlCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, url, nil)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("build request %s: %w", url, err)
 	}
@@ -143,7 +148,17 @@ func (s *Syncer) fullImport(ctx context.Context, eco string) (time.Time, error) 
 		_ = tmp.Close()
 		_ = os.Remove(tmp.Name())
 	}()
-	size, err := io.Copy(tmp, resp.Body)
+	stall := s.StallTimeout
+	if stall <= 0 {
+		stall = config.DownloadStallTimeout
+	}
+	body := httpx.NewStallReader(resp.Body, stall, cancel)
+	defer body.Close()
+	body.OnProgress(config.DownloadProgressBytes, func(total int64) {
+		s.Log.Info("downloading advisories", "ecosystem", eco, "mb", total>>20)
+	})
+	s.Log.Info("downloading advisories", "ecosystem", eco, "url", url)
+	size, err := io.Copy(tmp, body)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("download %s: %w", url, err)
 	}

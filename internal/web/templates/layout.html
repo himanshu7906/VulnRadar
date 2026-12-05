@@ -50,6 +50,7 @@
 
   .flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 18px; background: var(--accent-soft); border: 1px solid #c4dbf3; }
   .flash-error { background: var(--crit-soft); border-color: #f5c2c9; color: var(--crit); }
+  .flash-wait { background: #fff8e6; border-color: #f3dca4; color: #7a5600; display: flex; align-items: center; gap: 8px; }
 
   .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
@@ -153,6 +154,7 @@
 </div></header>
 <main>
   {{if .Flash}}<div class="flash" role="status">{{.Flash}}</div>{{end}}
+  {{if .DBLoading}}<div class="flash flash-wait" role="status"><span class="spinner" aria-hidden="true"></span>VulnRadar is still downloading the vulnerability database. This takes a minute or two on first start, longer on a slow connection. Results appear here when it finishes.</div>{{end}}
   {{if .FlashError}}<div class="flash flash-error" role="alert">{{.FlashError}}</div>{{end}}
   {{template "content" .}}
 </main>

@@ -4,13 +4,16 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"vulnradar/internal/domain"
+	"vulnradar/internal/httpx"
 )
 
 type memStore struct {
@@ -69,5 +72,31 @@ func TestSyncFullThenDelta(t *testing.T) {
 	}
 	if store.kv["osv_cursor:npm"] != "2026-11-05T00:00:00Z" {
 		t.Fatalf("cursor not advanced: %q", store.kv["osv_cursor:npm"])
+	}
+}
+
+func TestFullImportAbortsStalledDownload(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("PK"))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done() // then the connection hangs, like a stuck download
+	}))
+	defer srv.Close()
+	store := &memStore{advisories: map[string][]byte{}, kv: map[string]string{}}
+	s := &Syncer{Store: store, HTTP: srv.Client(), BaseURL: srv.URL, Ecosystems: []string{"npm"},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StallTimeout: 100 * time.Millisecond}
+
+	done := make(chan error, 1)
+	go func() { _, err := s.Sync(context.Background()); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, httpx.ErrStalled) {
+			t.Fatalf("want a stall error, got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a stalled download must be aborted")
+	}
+	if store.kv["osv_cursor:npm"] != "" {
+		t.Error("a failed import must not record a cursor")
 	}
 }
