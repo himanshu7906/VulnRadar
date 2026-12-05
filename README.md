@@ -66,7 +66,7 @@ On first start your browser opens a **setup wizard** (the link is also printed i
 2. **Create GitHub App** – one click. VulnRadar sends GitHub a ready-made, read-only App (Contents + Metadata), GitHub creates it, and the key and ID are saved for you. Works for a personal account or an organization.
 3. **Pick repositories** on GitHub. You come back to the dashboard and the first scans start.
 
-AI review and email alerts are set on the **Settings** page; changes apply without a restart. No `.env` is needed; anything you put in `.env` (see `.env.example`) wins and is locked in the UI.
+AI review and email alerts are set on the **Settings** page; changes apply without a restart. No `.env` is needed; anything you put in `.env` (see `example.env`) wins and is locked in the UI.
 
 **Updates without a public URL:** VulnRadar checks GitHub every 5 minutes (`RADAR_POLL_INTERVAL`) for newly selected or removed repos and changed lockfiles, so it works on a laptop behind NAT. With a public `RADAR_PUBLIC_URL`, the wizard also sets up a webhook for instant updates.
 

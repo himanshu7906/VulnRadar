@@ -36,7 +36,7 @@ archives:
       - README.md
       - SETUP.md
       - LICENSE
-      - .env.example
+      - example.env
 
 checksum:
   name_template: checksums.txt

@@ -56,10 +56,10 @@ Open **Settings** in the dashboard:
 Every setting can also come from environment variables. This is useful on servers.
 
 ```bash
-cp .env.example .env    # Windows: Copy-Item .env.example .env
+cp example.env .env    # Windows: Copy-Item example.env .env
 ```
 
-Edit `.env`. Each line is explained in [`.env.example`](.env.example). Keep `.env` in the folder you start VulnRadar from; it's read automatically on start. With Docker, add `--env-file .env` to `docker run` instead.
+Edit `.env`. Each line is explained in [`example.env`](example.env). Keep `.env` in the folder you start VulnRadar from; it's read automatically on start. With Docker, add `--env-file .env` to `docker run` instead.
 
 A value set in `.env` wins over the setup page and shows as locked in Settings.
 
