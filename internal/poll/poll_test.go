@@ -6,16 +6,17 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"vulnradar/internal/domain"
 	"vulnradar/internal/githubapp"
+	"vulnradar/internal/lockfile"
 	"vulnradar/internal/store"
 )
 
-var errMissing = errors.New("missing")
-
 type fakeGitHub struct {
+	pulls map[string][]githubapp.OpenPull
 	repos []githubapp.InstalledRepo
 	files map[string]string // "repo/path" -> sha
 	fail  map[string]bool   // repo full names whose file checks fail
@@ -25,14 +26,21 @@ func (f *fakeGitHub) InstalledRepos(context.Context) ([]githubapp.InstalledRepo,
 	return f.repos, nil
 }
 
-func (f *fakeGitHub) FileSHA(_ context.Context, _ int64, fullName, path string) (string, error) {
+func (f *fakeGitHub) Tree(_ context.Context, _ int64, fullName, _ string) ([]domain.FileEntry, error) {
 	if f.fail[fullName] {
-		return "", errors.New("github down")
+		return nil, errors.New("github down")
 	}
-	if sha, ok := f.files[fullName+"/"+path]; ok {
-		return sha, nil
+	var out []domain.FileEntry
+	for key, sha := range f.files {
+		if path, ok := strings.CutPrefix(key, fullName+"/"); ok {
+			out = append(out, domain.FileEntry{Path: path, SHA: sha})
+		}
 	}
-	return "", errMissing
+	return out, nil
+}
+
+func (f *fakeGitHub) OpenPulls(_ context.Context, _ int64, fullName string) ([]githubapp.OpenPull, error) {
+	return f.pulls[fullName], nil
 }
 
 func repo(id int64, name string) githubapp.InstalledRepo {
@@ -48,11 +56,10 @@ func setup(t *testing.T) (*Poller, *store.Store, *fakeGitHub) {
 	t.Cleanup(func() { db.Close() })
 	gh := &fakeGitHub{files: map[string]string{}, fail: map[string]bool{}}
 	p := &Poller{
-		GitHub:        func() GitHub { return gh },
-		Store:         db,
-		LockfilePaths: []string{"package-lock.json", "npm-shrinkwrap.json"},
-		NotFound:      func(err error) bool { return errors.Is(err, errMissing) },
-		Log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		GitHub:          func() GitHub { return gh },
+		Store:           db,
+		SelectLockfiles: lockfile.DefaultRegistry().Select,
+		Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	return p, db, gh
 }
@@ -92,6 +99,17 @@ func TestPollAddsChangesAndRemovesRepos(t *testing.T) {
 	// Nothing changed: no work.
 	if res, err := p.Poll(ctx); err != nil || res != (Result{}) || drain(t, db) != 0 {
 		t.Fatalf("idle poll did work: %+v %v", res, err)
+	}
+
+	// A lockfile added in a sub-folder (monorepo) counts as a change too.
+	gh.files["o/a/apps/web/yarn.lock"] = "y1"
+	if res, err := p.Poll(ctx); err != nil || res.Changed != 1 || drain(t, db) != 1 {
+		t.Fatalf("new sub-folder lockfile should rescan once: %+v %v", res, err)
+	}
+	// Other files do not.
+	gh.files["o/a/src/index.js"] = "s1"
+	if res, err := p.Poll(ctx); err != nil || res.Changed != 0 || drain(t, db) != 0 {
+		t.Fatalf("non-lockfile change rescanned: %+v %v", res, err)
 	}
 
 	// Lockfile edited in o/a: rescan only o/a.
@@ -142,5 +160,47 @@ func TestPollWithoutGitHubDoesNothing(t *testing.T) {
 	p.GitHub = func() GitHub { return nil }
 	if res, err := p.Poll(context.Background()); err != nil || res != (Result{}) {
 		t.Fatalf("got %+v %v", res, err)
+	}
+}
+
+func TestPollQueuesEachNewPullRequestCommitOnce(t *testing.T) {
+	ctx := context.Background()
+	p, db, gh := setup(t)
+	gh.repos = []githubapp.InstalledRepo{repo(1, "o/a")}
+	gh.pulls = map[string][]githubapp.OpenPull{"o/a": {{Number: 4, HeadSHA: "c1"}}}
+	checks := func() int {
+		t.Helper()
+		n := 0
+		for {
+			job, err := db.Claim(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job == nil {
+				return n
+			}
+			if job.Kind == domain.JobKindPRCheck {
+				if job.AdvisoryID != "4:"+gh.pulls["o/a"][0].HeadSHA {
+					t.Fatalf("job target %q", job.AdvisoryID)
+				}
+				n++
+			}
+			_ = db.Complete(ctx, job.ID)
+		}
+	}
+	_, _ = p.Poll(ctx)
+	if n := checks(); n != 0 {
+		t.Fatalf("PR checks off but %d queued", n)
+	}
+	p.PRChecks = func() bool { return true }
+	if _, err := p.Poll(ctx); err != nil || checks() != 1 {
+		t.Fatalf("new pull request should be checked once (%v)", err)
+	}
+	if _, err := p.Poll(ctx); err != nil || checks() != 0 {
+		t.Fatal("unchanged pull request checked again")
+	}
+	gh.pulls["o/a"][0].HeadSHA = "c2"
+	if _, err := p.Poll(ctx); err != nil || checks() != 1 {
+		t.Fatal("new commit should be checked")
 	}
 }

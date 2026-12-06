@@ -23,12 +23,13 @@
   {{else}}
   <section class="card section">
     <h1>Connect GitHub</h1>
-    <p class="sub">VulnRadar creates a private GitHub App for you. It can only <strong>read</strong> the repositories you choose. It never changes your code.</p>
+    <p class="sub">VulnRadar creates a private GitHub App for you. It can only <strong>read</strong> the repositories you choose, unless you allow more below.</p>
     <form method="post" action="/setup/github" class="form">
       <label for="name">App name <span class="muted">(must be unique on GitHub)</span></label>
       <input id="name" name="name" value="{{$v.DefaultAppName}}" maxlength="34" required>
       <label for="org">GitHub organization <span class="muted">(optional, leave empty to use your personal account)</span></label>
       <input id="org" name="org" placeholder="my-company" maxlength="39" autocomplete="off">
+      <label class="check"><input type="checkbox" name="write"> Also let VulnRadar open issues, check pull requests and open fix pull requests <span class="muted">(asks GitHub for write access; each feature stays off until you turn it on in Settings)</span></label>
       <button class="btn btn-primary" type="submit">Create GitHub App</button>
       <p class="muted hint">GitHub opens with everything filled in. Click <strong>Create GitHub App</strong> there, then choose the repositories to watch. You come back here automatically.</p>
     </form>

@@ -170,3 +170,25 @@ func TestDashboardRequiresAuth(t *testing.T) {
 		t.Fatalf("dashboard with auth: %d", rec.Code)
 	}
 }
+
+func TestWebhookPullRequestQueuesCheckWhenOn(t *testing.T) {
+	h, srv, s := newServerWith(t)
+	if err := s.UpsertRepo(context.Background(), domain.Repo{ID: 11, InstallationID: 5, FullName: "acme/a"}); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"action":"synchronize","number":4,"pull_request":{"head":{"sha":"c9"}},"repository":{"id":11}}`
+	if code := post(t, h, "pull_request", body, true); code != http.StatusAccepted {
+		t.Fatalf("status %d", code)
+	}
+	if j, _ := s.Claim(context.Background()); j != nil {
+		t.Fatalf("PR checks are off, got %+v", j)
+	}
+	backend(srv).live.Form.GitHubWrite.PRChecks = true
+	if code := post(t, h, "pull_request", body, true); code != http.StatusAccepted {
+		t.Fatalf("status %d", code)
+	}
+	j, err := s.Claim(context.Background())
+	if err != nil || j == nil || j.Kind != domain.JobKindPRCheck || j.AdvisoryID != "4:c9" {
+		t.Fatalf("expected pr check job, got %+v %v", j, err)
+	}
+}

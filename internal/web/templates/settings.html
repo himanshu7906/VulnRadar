@@ -59,15 +59,26 @@
     <dl class="kv">
       <dt>New vulnerabilities</dt><dd>checked every {{human $s.SyncInterval}}</dd>
       <dt>Last check</dt><dd>{{if $s.LastCheck}}{{ago $s.LastCheck}}{{else}}not yet{{end}}</dd>
-      <dt>Known vulnerabilities</dt><dd>{{$s.Advisories}} (npm)</dd>
+      <dt>Known vulnerabilities</dt><dd>{{$s.Advisories}} (npm, Python, Go)</dd>
       <dt>Your code changes</dt><dd>{{if $s.Webhooks}}picked up instantly (GitHub webhooks){{else}}checked every {{human $s.PollInterval}}{{end}}</dd>
     </dl>
   </section>
 
   <section class="card section" aria-labelledby="gh-h">
     <h2 id="gh-h">GitHub repositories</h2>
-    <p class="muted">VulnRadar only reads the repositories you select, and never changes them.</p>
+    <p class="muted">VulnRadar reads the repositories you select. It writes to them only if you turn on the options below.</p>
     {{if .InstallURL}}<a class="btn" style="margin-top:8px;" href="{{.InstallURL}}/installations/new" target="_blank" rel="noopener">Add or remove repositories</a>{{end}}
+  </section>
+
+  <section class="card section" aria-labelledby="ghw-h">
+    <h2 id="ghw-h">Write to GitHub</h2>
+    <p class="muted">Optional, for repositories with auto mode on. These need the GitHub App to have <strong>Issues</strong>, <strong>Checks</strong>, <strong>Contents</strong> and <strong>Pull requests</strong> set to <em>Read and write</em>. If you didn't allow that when creating the app, open the app's settings on GitHub, change <em>Permissions</em>, then accept the new permissions on the installation.</p>
+    <form method="post" action="/settings/github" class="form">
+      <label class="check"><input type="checkbox" name="issues" {{if $f.GitHubWrite.Issues}}checked{{end}} {{if index $f.Pinned "GITHUB_OPEN_ISSUES"}}disabled{{end}}> Open an issue for each real problem, and close it when the package is upgraded</label>
+      <label class="check"><input type="checkbox" name="pr_checks" {{if $f.GitHubWrite.PRChecks}}checked{{end}} {{if index $f.Pinned "GITHUB_PR_CHECKS"}}disabled{{end}}> Check pull requests: fail the check when a pull request adds a vulnerable package version</label>
+      <label class="check"><input type="checkbox" name="fix_prs" {{if $f.GitHubWrite.FixPRs}}checked{{end}} {{if index $f.Pinned "GITHUB_FIX_PRS"}}disabled{{end}}> Open a pull request that upgrades a vulnerable package the project uses directly</label>
+      <div><button class="btn btn-primary" type="submit">Save GitHub settings</button></div>
+    </form>
   </section>
 </div>
 {{end}}

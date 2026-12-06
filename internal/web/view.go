@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"vulnradar/internal/config"
 	"vulnradar/internal/domain"
 	"vulnradar/internal/notify"
 )
@@ -154,14 +155,27 @@ func plural(n int, one, many string) string {
 }
 
 var templateFuncs = template.FuncMap{
-	"severity": domain.NormalizeSeverity,
-	"sevClass": func(raw string) string { return "sev-" + strings.ToLower(domain.NormalizeSeverity(raw)) },
-	"ago":      ago,
-	"plural":   plural,
-	"codeURL":  func(f domain.Finding, e domain.Evidence) string { return f.CodeURL(e) },
-	"short":    func(sha string) string { return sha[:min(7, len(sha))] },
-	"dict":     dict,
-	"human":    humanDuration,
+	"severity":   domain.NormalizeSeverity,
+	"sevClass":   func(raw string) string { return "sev-" + strings.ToLower(domain.NormalizeSeverity(raw)) },
+	"ago":        ago,
+	"plural":     plural,
+	"codeURL":    func(f domain.Finding, e domain.Evidence) string { return f.CodeURL(e) },
+	"short":      func(sha string) string { return sha[:min(7, len(sha))] },
+	"dict":       dict,
+	"human":      humanDuration,
+	"installCmd": installCommand,
+}
+
+// installCommand shows how to upgrade a package with its ecosystem's tool.
+func installCommand(f domain.Finding, version string) string {
+	switch f.Ecosystem {
+	case config.EcosystemPyPI:
+		return "pip install \"" + f.Package + ">=" + version + "\""
+	case config.EcosystemGo:
+		return "go get " + f.Package + "@" + version
+	default:
+		return "npm install " + f.Package + "@" + version
+	}
 }
 
 // humanDuration renders 15m as "15 minutes" and 2h as "2 hours".

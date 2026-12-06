@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"vulnradar/internal/config"
 	"vulnradar/internal/domain"
 	"vulnradar/internal/lockfile"
 	"vulnradar/internal/matcher"
@@ -21,6 +22,7 @@ var ErrUnknownJobKind = errors.New("unknown job kind")
 
 // RepoReader reads repository content. Implemented by githubapp.Client.
 type RepoReader interface {
+	Tree(ctx context.Context, installationID int64, fullName, ref string) ([]domain.FileEntry, error)
 	GetFile(ctx context.Context, installationID int64, fullName, path, ref string) ([]byte, error)
 	SourceFiles(ctx context.Context, installationID int64, fullName, ref string, keep func(string) bool) (map[string][]byte, error)
 }
@@ -41,6 +43,10 @@ type Store interface {
 	ReposUsingPackages(ctx context.Context, ecosystem string, names []string) ([]int64, error)
 	UpsertFinding(ctx context.Context, f domain.Finding) (bool, error)
 	MarkNotified(ctx context.Context, f domain.Finding) error
+	FindingsForRepo(ctx context.Context, repoID int64) ([]domain.Finding, error)
+	PruneFindings(ctx context.Context, repoID int64, deps []domain.Dependency) ([]domain.Finding, error)
+	SetFindingIssue(ctx context.Context, f domain.Finding, number int) error
+	SetFindingFixPR(ctx context.Context, f domain.Finding, url string) error
 	Enqueue(ctx context.Context, repoID int64, kind domain.JobKind, advisoryID string) error
 }
 
@@ -58,6 +64,11 @@ type Engine struct {
 	Judge     verdict.Judge
 	Notifier  Notifier
 	Log       *slog.Logger
+
+	// Optional: writing results back to GitHub. Nil GitHub turns it off.
+	GitHub   GitHubWriter
+	Fixer    FixOpener
+	Features func() config.GitHubWrite
 }
 
 // Handle runs one job.
@@ -77,29 +88,25 @@ func (e *Engine) Handle(ctx context.Context, job domain.Job) error {
 			return nil // auto mode off: only manual analyses run; turning it on triggers a full scan
 		}
 		return e.impact(ctx, repo, job.AdvisoryID)
+	case domain.JobKindPRCheck:
+		return e.checkPull(ctx, repo, job.AdvisoryID)
 	default:
 		return fmt.Errorf("%w: %q", ErrUnknownJobKind, job.Kind)
 	}
 }
 
-// scan refreshes the repo's dependency inventory from its lockfiles and assesses every advisory.
+// scan refreshes the repo's dependency inventory from its lockfiles (in any folder)
+// and assesses every advisory.
 func (e *Engine) scan(ctx context.Context, repo domain.Repo) error {
-	var deps []domain.Dependency
-	for _, path := range e.Lockfiles.Paths() {
-		data, err := e.Repos.GetFile(ctx, repo.InstallationID, repo.FullName, path, repo.HeadSHA)
-		if err != nil {
-			if e.NotFound(err) {
-				continue
-			}
-			return fmt.Errorf("fetch %s from %s: %w", path, repo.FullName, err)
-		}
-		parsed, err := e.Lockfiles.Find(path).Parse(path, data)
-		if err != nil {
-			return fmt.Errorf("repo %s: %w", repo.FullName, err)
-		}
-		deps = append(deps, parsed...)
+	deps, err := e.readDependencies(ctx, repo, repo.HeadSHA)
+	if err != nil {
+		return err
 	}
 	if err := e.Store.ReplaceDependencies(ctx, repo.ID, deps); err != nil {
+		return err
+	}
+	gone, err := e.Store.PruneFindings(ctx, repo.ID, deps)
+	if err != nil {
 		return err
 	}
 	advisories, err := e.advisoriesFor(ctx, deps)
@@ -109,8 +116,37 @@ func (e *Engine) scan(ctx context.Context, repo domain.Repo) error {
 	if err := e.assess(ctx, repo, deps, advisories); err != nil {
 		return err
 	}
+	e.writeBack(ctx, repo, gone)
 	e.Log.Info("repo scanned", "repo", repo.FullName, "dependencies", len(deps), "advisories_checked", len(advisories))
 	return e.Store.MarkScanned(ctx, repo.ID)
+}
+
+// readDependencies lists the repo's files once, then downloads and parses every lockfile.
+func (e *Engine) readDependencies(ctx context.Context, repo domain.Repo, ref string) ([]domain.Dependency, error) {
+	files, err := e.Repos.Tree(ctx, repo.InstallationID, repo.FullName, ref)
+	if err != nil {
+		return nil, fmt.Errorf("list files of %s: %w", repo.FullName, err)
+	}
+	paths := make([]string, len(files))
+	for i, f := range files {
+		paths[i] = f.Path
+	}
+	var deps []domain.Dependency
+	for _, path := range e.Lockfiles.Select(paths) {
+		data, err := e.Repos.GetFile(ctx, repo.InstallationID, repo.FullName, path, ref)
+		if err != nil {
+			if e.NotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("fetch %s from %s: %w", path, repo.FullName, err)
+		}
+		parsed, err := e.Lockfiles.Find(path).Parse(path, data)
+		if err != nil {
+			return nil, fmt.Errorf("repo %s: %w", repo.FullName, err)
+		}
+		deps = append(deps, parsed...)
+	}
+	return deps, nil
 }
 
 // impact assesses one newly published or updated advisory against the repo.
@@ -127,7 +163,11 @@ func (e *Engine) impact(ctx context.Context, repo domain.Repo, advisoryID string
 	if err != nil {
 		return err
 	}
-	return e.assess(ctx, repo, deps, []domain.Advisory{adv})
+	if err := e.assess(ctx, repo, deps, []domain.Advisory{adv}); err != nil {
+		return err
+	}
+	e.writeBack(ctx, repo, nil)
+	return nil
 }
 
 func (e *Engine) advisoriesFor(ctx context.Context, deps []domain.Dependency) ([]domain.Advisory, error) {
@@ -205,7 +245,7 @@ func (e *Engine) alert(ctx context.Context, repo domain.Repo, findings []domain.
 
 // assessMatch stores a verdict for one match and reports whether it is a new, unreported problem.
 func (e *Engine) assessMatch(ctx context.Context, repo domain.Repo, m domain.Match, files map[string][]byte) (domain.Finding, bool, error) {
-	evidence := reach.Scan(files, m.Dependency.Name)
+	evidence := reach.Scan(files, m.Dependency.Ecosystem, m.Dependency.Name)
 	a, err := e.Judge.Assess(ctx, verdict.Input{
 		RepoFullName: repo.FullName,
 		Advisory:     m.Advisory,
@@ -222,8 +262,11 @@ func (e *Engine) assessMatch(ctx context.Context, repo domain.Repo, m domain.Mat
 		AdvisoryID:   m.Advisory.ID,
 		Summary:      m.Advisory.Summary,
 		Severity:     m.Advisory.Severity,
+		Ecosystem:    m.Dependency.Ecosystem,
 		Package:      m.Dependency.Name,
 		Version:      m.Dependency.Version,
+		Direct:       m.Dependency.Direct,
+		Lockfile:     m.Dependency.Lockfile,
 		Verdict:      a.Verdict,
 		Reason:       a.Reason,
 		FixVersion:   a.FixVersion,

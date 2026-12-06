@@ -2,15 +2,12 @@ package githubapp
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 )
 
 func TestManifestWebhookOnlyWhenPublic(t *testing.T) {
@@ -53,23 +50,22 @@ func TestConvertManifest(t *testing.T) {
 	}
 }
 
-func TestFileSHA(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /app/installations/7/access_tokens", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]any{"token": "tok", "expires_at": time.Now().Add(time.Hour)})
-	})
-	mux.HandleFunc("GET /repos/o/r/contents/package-lock.json", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"sha":"blob1"}`)
-	})
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	c := &Client{appID: "1", key: key, http: srv.Client(), baseURL: srv.URL, tokens: map[int64]cachedToken{}}
-	if sha, err := c.FileSHA(t.Context(), 7, "o/r", "package-lock.json"); err != nil || sha != "blob1" {
-		t.Fatalf("sha %q %v", sha, err)
+func TestManifestAsksForWriteOnlyWhenAllowed(t *testing.T) {
+	raw, err := Manifest(ManifestOptions{Name: "radar", Write: true, WebhookURL: "https://radar.example.com/webhook"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := c.FileSHA(t.Context(), 7, "o/r", "npm-shrinkwrap.json"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("missing file should be ErrNotFound, got %v", err)
+	var m struct {
+		Perms  map[string]string `json:"default_permissions"`
+		Events []string          `json:"default_events"`
+	}
+	_ = json.Unmarshal(raw, &m)
+	for _, p := range []string{"contents", "issues", "checks", "pull_requests"} {
+		if m.Perms[p] != "write" {
+			t.Errorf("%s: %q", p, m.Perms[p])
+		}
+	}
+	if len(m.Events) != 2 || m.Events[1] != "pull_request" {
+		t.Errorf("events: %v", m.Events)
 	}
 }

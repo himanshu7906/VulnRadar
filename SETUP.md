@@ -50,6 +50,9 @@ Open **Settings** in the dashboard:
 
 - **AI review:** pick a provider (OpenAI, Claude, Gemini, Groq, Ollama for a free local model, …) and paste your own API key. Without AI, VulnRadar still works: it flags vulnerable packages that your code imports.
 - **Email alerts:** enter your SMTP details. For Gmail, use an [app password](https://myaccount.google.com/apppasswords), not your normal password. Click **Send test email** to check it.
+- **Write to GitHub:** tick what VulnRadar may do in your repositories: open an issue for each real problem, check pull requests, or open pull requests that upgrade vulnerable packages. Each one needs the GitHub App to have write access:
+  - If you ticked **Also let VulnRadar open issues…** when creating the app, it already has it.
+  - Otherwise open the app on GitHub (**Settings → Developer settings → GitHub Apps → your app → Permissions & events**), set **Contents**, **Issues**, **Checks** and **Pull requests** to *Read and write*, and save. GitHub then asks you to accept the new permissions on the installation (**Settings → Applications → Installed GitHub Apps → your app**).
 
 ## Optional: configure with a `.env` file instead
 

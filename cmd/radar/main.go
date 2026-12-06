@@ -23,6 +23,7 @@ import (
 	"vulnradar/internal/app"
 	"vulnradar/internal/config"
 	"vulnradar/internal/engine"
+	"vulnradar/internal/fix"
 	"vulnradar/internal/githubapp"
 	"vulnradar/internal/httpx"
 	"vulnradar/internal/lockfile"
@@ -102,8 +103,13 @@ func run(log *slog.Logger) error {
 	eng := &engine.Engine{
 		Store: db, Repos: rt, NotFound: notFound, Lockfiles: registry,
 		Judge: rt, Notifier: rt, Log: log,
+		GitHub: rt, Features: rt.GitHubWrite,
+		Fixer: &fix.Fixer{GitHub: rt, HTTP: httpx.NewClient(config.HTTPClientTimeout)},
 	}
-	poller := &poll.Poller{GitHub: rt.GitHub, Store: db, LockfilePaths: registry.Paths(), NotFound: notFound, Log: log}
+	poller := &poll.Poller{
+		GitHub: rt.GitHub, Store: db, SelectLockfiles: registry.Select, Log: log,
+		PRChecks: func() bool { return rt.GitHubWrite().PRChecks },
+	}
 	rt.Poller = poller
 	syncer := &osv.Syncer{
 		Store:      db,

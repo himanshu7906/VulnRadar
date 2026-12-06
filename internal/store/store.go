@@ -44,9 +44,18 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
-	if err := addColumnIfMissing(db, "repos", "auto_mode", "INTEGER NOT NULL DEFAULT 1"); err != nil {
-		_ = db.Close()
-		return nil, err
+	for _, c := range []struct{ table, column, definition string }{
+		{"repos", "auto_mode", "INTEGER NOT NULL DEFAULT 1"},
+		{"findings", "ecosystem", "TEXT NOT NULL DEFAULT ''"},
+		{"findings", "direct", "INTEGER NOT NULL DEFAULT 0"},
+		{"findings", "lockfile", "TEXT NOT NULL DEFAULT ''"},
+		{"findings", "issue_number", "INTEGER NOT NULL DEFAULT 0"},
+		{"findings", "fix_pr_url", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := addColumnIfMissing(db, c.table, c.column, c.definition); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 	}
 	return &Store{db: db}, nil
 }
@@ -410,14 +419,16 @@ func (s *Store) UpsertFinding(ctx context.Context, f domain.Finding) (bool, erro
 	}
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO findings (repo_id, advisory_id, package, version, summary, severity, verdict, reason,
-		                      fix_version, evidence, sources, commit_sha, notified, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+		                      fix_version, evidence, sources, commit_sha, notified, updated_at,
+		                      ecosystem, direct, lockfile)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
 		ON CONFLICT(repo_id, advisory_id, package, version) DO UPDATE SET
 			summary = excluded.summary, severity = excluded.severity, verdict = excluded.verdict,
 			reason = excluded.reason, fix_version = excluded.fix_version, evidence = excluded.evidence,
-			sources = excluded.sources, commit_sha = excluded.commit_sha, updated_at = excluded.updated_at`,
+			sources = excluded.sources, commit_sha = excluded.commit_sha, updated_at = excluded.updated_at,
+			ecosystem = excluded.ecosystem, direct = excluded.direct, lockfile = excluded.lockfile`,
 		f.RepoID, f.AdvisoryID, f.Package, f.Version, f.Summary, f.Severity, string(f.Verdict), f.Reason,
-		f.FixVersion, string(evidence), string(sources), f.CommitSHA, now())
+		f.FixVersion, string(evidence), string(sources), f.CommitSHA, now(), f.Ecosystem, boolInt(f.Direct), f.Lockfile)
 	if err != nil {
 		return false, fmt.Errorf("upsert finding %s in repo %d: %w", f.AdvisoryID, f.RepoID, err)
 	}
@@ -442,6 +453,55 @@ func (s *Store) MarkNotified(ctx context.Context, f domain.Finding) error {
 	return nil
 }
 
+// SetFindingIssue records the GitHub issue opened for a finding (0 clears it).
+func (s *Store) SetFindingIssue(ctx context.Context, f domain.Finding, number int) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE findings SET issue_number = ? WHERE repo_id = ? AND advisory_id = ? AND package = ? AND version = ?`,
+		number, f.RepoID, f.AdvisoryID, f.Package, f.Version)
+	if err != nil {
+		return fmt.Errorf("save issue of finding %s: %w", f.AdvisoryID, err)
+	}
+	return nil
+}
+
+// SetFindingFixPR records the pull request that upgrades a finding's package.
+func (s *Store) SetFindingFixPR(ctx context.Context, f domain.Finding, url string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE findings SET fix_pr_url = ? WHERE repo_id = ? AND advisory_id = ? AND package = ? AND version = ?`,
+		url, f.RepoID, f.AdvisoryID, f.Package, f.Version)
+	if err != nil {
+		return fmt.Errorf("save fix pull request of finding %s: %w", f.AdvisoryID, err)
+	}
+	return nil
+}
+
+// PruneFindings deletes the repo's findings for package versions it no longer
+// uses (they were upgraded or removed) and returns them, so their GitHub issues
+// can be closed.
+func (s *Store) PruneFindings(ctx context.Context, repoID int64, deps []domain.Dependency) ([]domain.Finding, error) {
+	current, err := s.FindingsForRepo(ctx, repoID)
+	if err != nil {
+		return nil, err
+	}
+	inUse := make(map[string]bool, len(deps))
+	for _, d := range deps {
+		inUse[d.Name+"@"+d.Version] = true
+	}
+	var gone []domain.Finding
+	for _, f := range current {
+		if inUse[f.Package+"@"+f.Version] {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, `
+			DELETE FROM findings WHERE repo_id = ? AND advisory_id = ? AND package = ? AND version = ?`,
+			f.RepoID, f.AdvisoryID, f.Package, f.Version); err != nil {
+			return nil, fmt.Errorf("delete fixed finding %s: %w", f.AdvisoryID, err)
+		}
+		gone = append(gone, f)
+	}
+	return gone, nil
+}
+
 // ListFindings returns the newest findings, affected first.
 func (s *Store) ListFindings(ctx context.Context, limit int) ([]domain.Finding, error) {
 	return s.queryFindings(ctx, "", nil, limit)
@@ -456,7 +516,8 @@ func (s *Store) FindingsForRepo(ctx context.Context, repoID int64) ([]domain.Fin
 func (s *Store) queryFindings(ctx context.Context, filter string, filterArgs []any, limit int) ([]domain.Finding, error) {
 	query := `
 		SELECT f.repo_id, r.full_name, f.advisory_id, f.summary, f.severity, f.package, f.version, f.verdict,
-		       f.reason, f.fix_version, f.evidence, f.sources, f.commit_sha, f.notified, f.updated_at
+		       f.reason, f.fix_version, f.evidence, f.sources, f.commit_sha, f.notified, f.updated_at,
+		       f.ecosystem, f.direct, f.lockfile, f.issue_number, f.fix_pr_url
 		FROM findings f JOIN repos r ON r.id = f.repo_id
 		WHERE r.active = 1 ` + filter + `
 		ORDER BY CASE f.verdict WHEN ? THEN 0 ELSE 1 END, f.updated_at DESC
@@ -471,11 +532,13 @@ func (s *Store) queryFindings(ctx context.Context, filter string, filterArgs []a
 	for rows.Next() {
 		var f domain.Finding
 		var verdict, evidence, sources, updated string
-		var notified int
+		var notified, direct int
 		if err := rows.Scan(&f.RepoID, &f.RepoFullName, &f.AdvisoryID, &f.Summary, &f.Severity, &f.Package,
-			&f.Version, &verdict, &f.Reason, &f.FixVersion, &evidence, &sources, &f.CommitSHA, &notified, &updated); err != nil {
+			&f.Version, &verdict, &f.Reason, &f.FixVersion, &evidence, &sources, &f.CommitSHA, &notified, &updated,
+			&f.Ecosystem, &direct, &f.Lockfile, &f.IssueNumber, &f.FixPRURL); err != nil {
 			return nil, fmt.Errorf("scan finding: %w", err)
 		}
+		f.Direct = direct == 1
 		f.Verdict = domain.Verdict(verdict)
 		f.Notified = notified == 1
 		f.UpdatedAt = parseTime(updated)

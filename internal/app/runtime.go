@@ -151,6 +151,15 @@ func (r *Runtime) github() (*githubapp.Client, error) {
 
 // ---- engine dependencies (they always use the latest settings) ----
 
+// Tree implements engine.RepoReader.
+func (r *Runtime) Tree(ctx context.Context, installationID int64, fullName, ref string) ([]domain.FileEntry, error) {
+	gh, err := r.github()
+	if err != nil {
+		return nil, err
+	}
+	return gh.Tree(ctx, installationID, fullName, ref)
+}
+
 // GetFile implements engine.RepoReader.
 func (r *Runtime) GetFile(ctx context.Context, installationID int64, fullName, path, ref string) ([]byte, error) {
 	gh, err := r.github()
@@ -215,7 +224,7 @@ func (r *Runtime) Live() web.Live {
 			AIProvider: l.AI.Provider, AIModel: l.AI.Model, AIBaseURL: l.AI.BaseURL, AIKeySet: l.AI.APIKey != "",
 			SMTPHost: l.Email.Host, SMTPPort: l.Email.Port, SMTPUsername: l.Email.Username,
 			SMTPPasswordSet: l.Email.Password != "", EmailFrom: l.Email.From, EmailTo: l.Email.To,
-			Pinned: pinned(s),
+			GitHubWrite: l.GitHubWrite, Pinned: pinned(s),
 		},
 	}
 }

@@ -186,3 +186,41 @@ func TestAdvisoriesAndKV(t *testing.T) {
 		t.Fatalf("kv roundtrip got %q", v)
 	}
 }
+
+func TestFindingGitHubStateAndPrune(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if err := s.UpsertRepo(ctx, domain.Repo{ID: 1, InstallationID: 1, FullName: "o/r"}); err != nil {
+		t.Fatal(err)
+	}
+	f := domain.Finding{RepoID: 1, AdvisoryID: "GHSA-1", Ecosystem: "PyPI", Package: "django", Version: "4.2.7",
+		Direct: true, Lockfile: "svc/requirements.txt", Verdict: domain.VerdictAffected}
+	if _, err := s.UpsertFinding(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetFindingIssue(ctx, f, 12); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetFindingFixPR(ctx, f, "https://github.com/o/r/pull/3"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FindingsForRepo(ctx, 1)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%v %v", got, err)
+	}
+	g := got[0]
+	if g.Ecosystem != "PyPI" || !g.Direct || g.Lockfile != "svc/requirements.txt" || g.IssueNumber != 12 || g.FixPRURL == "" {
+		t.Fatalf("finding fields not stored: %+v", g)
+	}
+	// Still in use: kept. Upgraded: removed and returned.
+	if gone, err := s.PruneFindings(ctx, 1, []domain.Dependency{{Name: "django", Version: "4.2.7"}}); err != nil || len(gone) != 0 {
+		t.Fatalf("kept finding pruned: %v %v", gone, err)
+	}
+	gone, err := s.PruneFindings(ctx, 1, []domain.Dependency{{Name: "django", Version: "4.2.8"}})
+	if err != nil || len(gone) != 1 || gone[0].IssueNumber != 12 {
+		t.Fatalf("upgraded finding not pruned: %v %v", gone, err)
+	}
+	if left, _ := s.FindingsForRepo(ctx, 1); len(left) != 0 {
+		t.Fatalf("left: %v", left)
+	}
+}

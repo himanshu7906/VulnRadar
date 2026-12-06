@@ -1,7 +1,12 @@
 // Package domain defines the core types shared by every component.
 package domain
 
-import "time"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // Verdict is the outcome of an impact assessment.
 type Verdict string
@@ -27,6 +32,9 @@ type JobKind string
 const (
 	JobKindScan   JobKind = "scan"   // re-read lockfiles of a repo and assess all advisories
 	JobKindImpact JobKind = "impact" // assess one new advisory against one repo
+	// JobKindPRCheck checks one pull request commit for newly added vulnerable packages.
+	// Its Job.AdvisoryID carries the pull request as PullRef.String().
+	JobKindPRCheck JobKind = "pr_check"
 )
 
 // JobStatus is the lifecycle state of a job.
@@ -57,6 +65,12 @@ type Dependency struct {
 	Version   string
 	Direct    bool
 	Lockfile  string
+}
+
+// FileEntry is one file in a repository and its git blob SHA.
+type FileEntry struct {
+	Path string
+	SHA  string
 }
 
 // PackageRef identifies a package within an ecosystem.
@@ -135,8 +149,13 @@ type Finding struct {
 	AdvisoryID   string
 	Summary      string
 	Severity     string
+	Ecosystem    string
 	Package      string
 	Version      string
+	Direct       bool   // the project depends on the package itself
+	Lockfile     string // where the version was found
+	IssueNumber  int    // GitHub issue opened for it (0: none)
+	FixPRURL     string // pull request that upgrades the package ("": none)
 	Verdict      Verdict
 	Reason       string
 	FixVersion   string
@@ -152,6 +171,25 @@ type Job struct {
 	ID         int64
 	RepoID     int64
 	Kind       JobKind
-	AdvisoryID string
+	AdvisoryID string // impact: the advisory; pr_check: the pull request (PullRef.String())
 	Attempts   int
+}
+
+// PullRef names one commit of a pull request.
+type PullRef struct {
+	Number  int
+	HeadSHA string
+}
+
+// String encodes the reference as "number:sha" for the job queue.
+func (p PullRef) String() string { return strconv.Itoa(p.Number) + ":" + p.HeadSHA }
+
+// ParsePullRef decodes PullRef.String().
+func ParsePullRef(s string) (PullRef, error) {
+	num, sha, ok := strings.Cut(s, ":")
+	n, err := strconv.Atoi(num)
+	if !ok || err != nil || n <= 0 || sha == "" {
+		return PullRef{}, fmt.Errorf("invalid pull request reference %q", s)
+	}
+	return PullRef{Number: n, HeadSHA: sha}, nil
 }

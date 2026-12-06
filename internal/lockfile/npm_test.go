@@ -89,7 +89,4 @@ func TestRegistryFind(t *testing.T) {
 	if r.Find("Cargo.lock") != nil {
 		t.Fatal("unexpected parser for Cargo.lock")
 	}
-	if len(r.Paths()) == 0 {
-		t.Fatal("registry should list lockfile paths")
-	}
 }

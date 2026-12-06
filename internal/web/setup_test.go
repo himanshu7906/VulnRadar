@@ -231,3 +231,17 @@ func TestWebhookBeforeGitHubConnected(t *testing.T) {
 		t.Fatalf("webhook before setup: %d", code)
 	}
 }
+
+func TestSaveGitHubWriteSettings(t *testing.T) {
+	h, srv, _ := newServerWith(t)
+	b := backend(srv)
+	c := newClient(t, h)
+	c.user, c.pass = "admin", "pw"
+	c.do("POST", "/settings/github", url.Values{"issues": {"on"}, "fix_prs": {"on"}})
+	if b.saved["GITHUB_OPEN_ISSUES"] != "true" || b.saved["GITHUB_FIX_PRS"] != "true" || b.saved["GITHUB_PR_CHECKS"] != "" {
+		t.Fatalf("saved %v", b.saved)
+	}
+	if _, ok := b.saved["GITHUB_PR_CHECKS"]; !ok {
+		t.Fatal("an unticked box must turn the feature off")
+	}
+}

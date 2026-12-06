@@ -38,6 +38,16 @@ type Live struct {
 	AI              AIConfig    // optional: without it the import-based rule is used
 	Email           EmailConfig // optional
 	SlackWebhookURL string      // optional
+
+	GitHubWrite GitHubWrite // optional: off unless the user turns it on
+}
+
+// GitHubWrite lists what VulnRadar may write to GitHub. Each needs the matching
+// GitHub App permission (Issues, Checks, Contents + Pull requests: read and write).
+type GitHubWrite struct {
+	Issues   bool // open an issue for each real problem, close it when fixed
+	PRChecks bool // add a check to pull requests that add a vulnerable package
+	FixPRs   bool // open a pull request that upgrades a vulnerable direct dependency
 }
 
 // GitHubReady reports whether a GitHub App is connected.
@@ -97,6 +107,11 @@ func LoadLive(getenv Getenv) (Live, error) {
 		DashboardPassword:     getenv(EnvDashboardPassword),
 		DashboardPasswordHash: getenv(EnvDashboardPasswordHash),
 		SlackWebhookURL:       getenv(EnvSlackWebhookURL),
+		GitHubWrite: GitHubWrite{
+			Issues:   isOn(getenv(EnvGitHubIssues)),
+			PRChecks: isOn(getenv(EnvGitHubPRChecks)),
+			FixPRs:   isOn(getenv(EnvGitHubFixPRs)),
+		},
 		Email: EmailConfig{
 			Host:     getenv(EnvSMTPHost),
 			Username: getenv(EnvSMTPUsername),
@@ -140,6 +155,15 @@ func splitList(v string) []string {
 		}
 	}
 	return out
+}
+
+// isOn reads an on/off setting ("true", "1", "yes" or "on").
+func isOn(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case SettingOn, "1", "yes", "on":
+		return true
+	}
+	return false
 }
 
 func or(v, def string) string {

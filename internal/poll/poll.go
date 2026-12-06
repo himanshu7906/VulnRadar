@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"vulnradar/internal/config"
 	"vulnradar/internal/domain"
 	"vulnradar/internal/githubapp"
 )
@@ -17,13 +18,11 @@ import (
 // kvLockfilePrefix stores each repo's last seen lockfile fingerprint.
 const kvLockfilePrefix = "lockfile_sig:"
 
-// missingFile marks a lockfile that does not exist in the fingerprint.
-const missingFile = "-"
-
 // GitHub is what polling needs from the GitHub App client.
 type GitHub interface {
 	InstalledRepos(ctx context.Context) ([]githubapp.InstalledRepo, error)
-	FileSHA(ctx context.Context, installationID int64, fullName, path string) (string, error)
+	Tree(ctx context.Context, installationID int64, fullName, ref string) ([]domain.FileEntry, error)
+	OpenPulls(ctx context.Context, installationID int64, fullName string) ([]githubapp.OpenPull, error)
 }
 
 // Store is the persistence polling needs.
@@ -39,11 +38,13 @@ type Store interface {
 
 // Poller syncs the selected repos and detects lockfile changes.
 type Poller struct {
-	GitHub        func() GitHub // returns nil while no GitHub App is connected
-	Store         Store
-	LockfilePaths []string
-	NotFound      func(error) bool
-	Log           *slog.Logger
+	GitHub func() GitHub // returns nil while no GitHub App is connected
+	Store  Store
+	// SelectLockfiles picks the lockfiles from a repo's file list (lockfile.Registry.Select).
+	SelectLockfiles func(paths []string) []string
+	// PRChecks reports whether pull request checks are on (nil: off).
+	PRChecks func() bool
+	Log      *slog.Logger
 }
 
 // Result summarizes one poll.
@@ -95,6 +96,11 @@ func (p *Poller) Poll(ctx context.Context) (Result, error) {
 		if changed {
 			res.Changed++
 		}
+		if p.PRChecks != nil && p.PRChecks() {
+			if err := p.queuePullChecks(ctx, gh, repo); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 	for _, r := range known {
 		if selected[r.ID] {
@@ -109,20 +115,50 @@ func (p *Poller) Poll(ctx context.Context) (Result, error) {
 	return res, errors.Join(errs...)
 }
 
-// checkLockfiles compares the lockfiles' fingerprint with the last one seen and queues
-// a rescan when it changed (auto mode only). The first fingerprint is just recorded.
-func (p *Poller) checkLockfiles(ctx context.Context, gh GitHub, repo domain.Repo, wasKnown bool) (bool, error) {
-	parts := make([]string, 0, len(p.LockfilePaths))
-	for _, path := range p.LockfilePaths {
-		sha, err := gh.FileSHA(ctx, repo.InstallationID, repo.FullName, path)
-		switch {
-		case err == nil:
-			parts = append(parts, sha)
-		case p.NotFound(err):
-			parts = append(parts, missingFile)
-		default:
-			return false, fmt.Errorf("check %s in %s: %w", path, repo.FullName, err)
+// queuePullChecks queues a check for every open pull request whose newest commit
+// has not been checked yet. It works without webhooks.
+func (p *Poller) queuePullChecks(ctx context.Context, gh GitHub, repo domain.Repo) error {
+	pulls, err := gh.OpenPulls(ctx, repo.InstallationID, repo.FullName)
+	if err != nil {
+		return fmt.Errorf("list pull requests of %s: %w", repo.FullName, err)
+	}
+	for _, pr := range pulls {
+		key := config.KVKeyPRCheckedPrefix + strconv.FormatInt(repo.ID, 10) + ":" + strconv.Itoa(pr.Number)
+		seen, err := p.Store.GetKV(ctx, key)
+		if err != nil {
+			return err
 		}
+		if seen == pr.HeadSHA {
+			continue
+		}
+		ref := domain.PullRef{Number: pr.Number, HeadSHA: pr.HeadSHA}
+		if err := p.Store.Enqueue(ctx, repo.ID, domain.JobKindPRCheck, ref.String()); err != nil {
+			return err
+		}
+		if err := p.Store.SetKV(ctx, key, pr.HeadSHA); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkLockfiles compares the lockfiles' fingerprint (every lockfile path and its blob
+// SHA, from one file-list call) with the last one seen and queues a rescan when it
+// changed (auto mode only). The first fingerprint is just recorded.
+func (p *Poller) checkLockfiles(ctx context.Context, gh GitHub, repo domain.Repo, wasKnown bool) (bool, error) {
+	files, err := gh.Tree(ctx, repo.InstallationID, repo.FullName, "")
+	if err != nil {
+		return false, fmt.Errorf("list files of %s: %w", repo.FullName, err)
+	}
+	shas := make(map[string]string, len(files))
+	paths := make([]string, len(files))
+	for i, f := range files {
+		shas[f.Path], paths[i] = f.SHA, f.Path
+	}
+	lockfiles := p.SelectLockfiles(paths)
+	parts := make([]string, 0, len(lockfiles))
+	for _, path := range lockfiles {
+		parts = append(parts, path+"="+shas[path])
 	}
 	sig := strings.Join(parts, ",")
 	key := kvLockfilePrefix + strconv.FormatInt(repo.ID, 10)

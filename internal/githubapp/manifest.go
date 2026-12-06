@@ -19,26 +19,35 @@ type ManifestOptions struct {
 	CallbackURL string // GitHub sends the user back here with a one-time code
 	SetupURL    string // GitHub sends the user here after they pick repositories
 	WebhookURL  string // optional: only when the server is reachable from the internet
+	// Write asks for permission to open issues, pull request checks and fix pull
+	// requests. Without it the App can only read code.
+	Write bool
 }
 
 // Manifest builds the JSON for GitHub's "create an App from a manifest" flow.
-// The App only gets read access to code, which is all VulnRadar needs.
+// By default the App only gets read access to code; Write adds what opening issues,
+// checks and fix pull requests needs.
 func Manifest(o ManifestOptions) ([]byte, error) {
+	perms := map[string]string{"contents": "read", "metadata": "read"}
+	events := []string{config.EventPush}
+	if o.Write {
+		for _, p := range []string{"contents", "issues", "checks", "pull_requests"} {
+			perms[p] = "write"
+		}
+		events = append(events, config.EventPullRequest)
+	}
 	m := map[string]any{
-		"name":            o.Name,
-		"url":             o.HomeURL,
-		"redirect_url":    o.CallbackURL,
-		"setup_url":       o.SetupURL,
-		"setup_on_update": true,
-		"public":          false,
-		"default_permissions": map[string]string{
-			"contents": "read",
-			"metadata": "read",
-		},
+		"name":                o.Name,
+		"url":                 o.HomeURL,
+		"redirect_url":        o.CallbackURL,
+		"setup_url":           o.SetupURL,
+		"setup_on_update":     true,
+		"public":              false,
+		"default_permissions": perms,
 	}
 	if o.WebhookURL != "" {
 		m["hook_attributes"] = map[string]any{"url": o.WebhookURL, "active": true}
-		m["default_events"] = []string{"push"}
+		m["default_events"] = events
 	}
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -90,21 +99,4 @@ func ConvertManifest(ctx context.Context, httpClient *http.Client, apiBaseURL, c
 		return AppCredentials{}, errors.New("github: app credentials are incomplete")
 	}
 	return creds, nil
-}
-
-// FileSHA returns the git blob SHA of a file on the default branch, which changes
-// whenever the file's content changes. It costs one small API call (no download).
-func (c *Client) FileSHA(ctx context.Context, installationID int64, fullName, filePath string) (string, error) {
-	path := fmt.Sprintf("/repos/%s/contents/%s?ref=%s", fullName, filePath, config.GitHubDefaultRef)
-	resp, err := c.get(ctx, installationID, path, config.GitHubAcceptJSON)
-	if err != nil {
-		return "", err
-	}
-	var body struct {
-		SHA string `json:"sha"`
-	}
-	if err := decodeOK(resp, "file metadata "+filePath, &body); err != nil {
-		return "", err
-	}
-	return body.SHA, nil
 }

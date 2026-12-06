@@ -84,6 +84,29 @@ type PushEvent struct {
 	Commits      []PushCommit    `json:"commits"`
 }
 
+// PullRequestEvent is the "pull_request" webhook payload.
+type PullRequestEvent struct {
+	Action      string `json:"action"`
+	Number      int    `json:"number"`
+	PullRequest struct {
+		Head struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	} `json:"pull_request"`
+	Repository struct {
+		ID int64 `json:"id"`
+	} `json:"repository"`
+}
+
+// NeedsCheck reports whether the event brings a commit that has not been checked.
+func (e PullRequestEvent) NeedsCheck() bool {
+	switch e.Action {
+	case config.ActionOpened, config.ActionSynchronize, config.ActionReopened:
+		return e.Number > 0 && e.PullRequest.Head.SHA != ""
+	}
+	return false
+}
+
 // IsDefaultBranch reports whether the push targets the repo's default branch.
 func (p PushEvent) IsDefaultBranch() bool {
 	return p.Repository.DefaultBranch != "" && p.Ref == config.GitHubBranchRefPrefix+p.Repository.DefaultBranch

@@ -11,7 +11,9 @@ const (
 
 // Supported ecosystems (OSV ecosystem names).
 const (
-	EcosystemNPM = "npm"
+	EcosystemNPM  = "npm"
+	EcosystemPyPI = "PyPI"
+	EcosystemGo   = "Go"
 )
 
 // Environment variable names.
@@ -44,6 +46,9 @@ const (
 	EnvSMTPPassword          = "SMTP_PASSWORD"
 	EnvAlertEmailFrom        = "ALERT_EMAIL_FROM"
 	EnvAlertEmailTo          = "ALERT_EMAIL_TO"
+	EnvGitHubIssues          = "GITHUB_OPEN_ISSUES" // "true": open an issue for each real problem
+	EnvGitHubPRChecks        = "GITHUB_PR_CHECKS"   // "true": check pull requests for new vulnerable packages
+	EnvGitHubFixPRs          = "GITHUB_FIX_PRS"     // "true": open pull requests that upgrade vulnerable packages
 )
 
 // Defaults.
@@ -90,10 +95,32 @@ const (
 	MaxWebhookBodyBytes            int64 = 5 << 20
 )
 
+// Writing to GitHub (issues, pull request checks, fix pull requests).
+const (
+	// SettingOn is how an on/off setting is saved.
+	SettingOn = "true"
+	// IssueLabel is added to every issue VulnRadar opens.
+	IssueLabel = "vulnradar"
+	// CheckRunName is the name of the pull request check.
+	CheckRunName = "VulnRadar"
+	// FixBranchPrefix starts the name of every branch VulnRadar pushes.
+	FixBranchPrefix = "vulnradar/fix-"
+	// GoSumDBURL serves go.sum lines for a module version (used by Go fix pull requests).
+	GoSumDBURL = "https://sum.golang.org/lookup/"
+	// MaxPRCheckFindings caps how many problems one check lists.
+	MaxPRCheckFindings = 50
+	// KVKeyPRCheckedPrefix stores the last pull request commit that was checked.
+	KVKeyPRCheckedPrefix = "pr_checked:"
+)
+
 // GitHub webhook event names and actions.
 const (
 	EventPing              = "ping"
 	EventPush              = "push"
+	EventPullRequest       = "pull_request"
+	ActionOpened           = "opened"
+	ActionSynchronize      = "synchronize"
+	ActionReopened         = "reopened"
 	EventInstallation      = "installation"
 	EventInstallationRepos = "installation_repositories"
 	ActionCreated          = "created"
@@ -193,10 +220,60 @@ var (
 	NPMLockfiles        = []string{"package-lock.json", "npm-shrinkwrap.json"}
 	YarnLockfiles       = []string{"yarn.lock"}
 	PNPMLockfiles       = []string{"pnpm-lock.yaml"}
-	SourceExtensions    = []string{".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte"}
-	IgnoredPathSegments = []string{"node_modules/", "dist/", "build/", ".next/", "coverage/", "vendor/"}
-	SyncEcosystems      = []string{EcosystemNPM}
+	RequirementsFiles   = []string{"requirements*.txt"}
+	PoetryLockfiles     = []string{"poetry.lock"}
+	UVLockfiles         = []string{"uv.lock"}
+	PipenvLockfiles     = []string{"Pipfile.lock"}
+	GoModFiles          = []string{"go.mod"}
+	IgnoredPathSegments = []string{"node_modules/", "dist/", "build/", ".next/", "coverage/", "vendor/", ".venv/", "venv/", "site-packages/", "__pycache__/"}
+	SyncEcosystems      = []string{EcosystemNPM, EcosystemPyPI, EcosystemGo}
+	// IgnoredLockfileDirs hold lockfiles that are not the project's own: installed
+	// packages, virtual environments and test fixtures.
+	IgnoredLockfileDirs = []string{"node_modules/", "vendor/", ".venv/", "venv/", "site-packages/", "testdata/", "fixtures/", "__fixtures__/"}
 )
+
+// EcosystemSourceExtensions lists the source files searched for imports of each
+// ecosystem's packages.
+var EcosystemSourceExtensions = map[string][]string{
+	EcosystemNPM:  {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte"},
+	EcosystemPyPI: {".py", ".pyi"},
+	EcosystemGo:   {".go"},
+}
+
+// PythonImportNames maps Python packages whose import name differs from the
+// package name (pip install PyYAML, import yaml). Keys use PEP 503 names. Other
+// packages are imported by their name with "-" written as "_".
+var PythonImportNames = map[string][]string{
+	"pyyaml":                 {"yaml"},
+	"pillow":                 {"PIL"},
+	"beautifulsoup4":         {"bs4"},
+	"scikit-learn":           {"sklearn"},
+	"scikit-image":           {"skimage"},
+	"opencv-python":          {"cv2"},
+	"opencv-python-headless": {"cv2"},
+	"python-dateutil":        {"dateutil"},
+	"protobuf":               {"google.protobuf"},
+	"pyjwt":                  {"jwt"},
+	"python-jose":            {"jose"},
+	"attrs":                  {"attr", "attrs"},
+	"pycryptodome":           {"Crypto"},
+	"pycryptodomex":          {"Cryptodome"},
+	"pyopenssl":              {"OpenSSL"},
+	"djangorestframework":    {"rest_framework"},
+	"python-multipart":       {"multipart", "python_multipart"},
+	"python-dotenv":          {"dotenv"},
+	"msgpack-python":         {"msgpack"},
+	"pymysql":                {"pymysql"},
+	"mysqlclient":            {"MySQLdb"},
+	"psycopg2-binary":        {"psycopg2"},
+	"setuptools":             {"setuptools", "pkg_resources"},
+	"gitpython":              {"git"},
+	"pyzmq":                  {"zmq"},
+	"websocket-client":       {"websocket"},
+}
+
+// MaxLockfilesPerRepo caps how many lockfiles one scan reads (monorepos).
+const MaxLockfilesPerRepo = 100
 
 // Setup wizard.
 const (
@@ -217,4 +294,5 @@ const (
 	RouteGitHubInstalled = "/github/installed"
 	RouteSettingsAI      = "/settings/ai"
 	RouteSettingsEmail   = "/settings/email"
+	RouteSettingsGitHub  = "/settings/github"
 )

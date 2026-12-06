@@ -4,14 +4,18 @@ package lockfile
 
 import (
 	"path"
+	"sort"
+	"strings"
 
+	"vulnradar/internal/config"
 	"vulnradar/internal/domain"
 )
 
 // Parser parses one lockfile format.
 type Parser interface {
 	Ecosystem() string
-	// Files lists the lockfile names (base names) this parser understands.
+	// Files lists the lockfile names this parser understands. Each is a base name
+	// or a path.Match pattern such as "requirements*.txt".
 	Files() []string
 	Parse(filePath string, data []byte) ([]domain.Dependency, error)
 }
@@ -28,15 +32,15 @@ func NewRegistry(parsers ...Parser) *Registry {
 
 // DefaultRegistry returns every built-in parser.
 func DefaultRegistry() *Registry {
-	return NewRegistry(NPM{}, Yarn{}, PNPM{})
+	return NewRegistry(NPM{}, Yarn{}, PNPM{}, Requirements{}, Poetry{}, UV{}, Pipenv{}, GoMod{})
 }
 
-// Find returns the parser for a file path, or nil.
+// Find returns the parser for a file path (in any folder), or nil.
 func (r *Registry) Find(filePath string) Parser {
 	base := path.Base(filePath)
 	for _, p := range r.parsers {
 		for _, f := range p.Files() {
-			if f == base {
+			if ok, _ := path.Match(f, base); ok {
 				return p
 			}
 		}
@@ -49,13 +53,32 @@ func (r *Registry) IsLockfile(filePath string) bool {
 	return r.Find(filePath) != nil
 }
 
-// Paths lists root-level lockfile paths to fetch from a repo.
-func (r *Registry) Paths() []string {
+// Select picks the lockfiles to read from a repo's file list: every supported
+// lockfile in any folder, except copies inside installed packages, virtual
+// environments and test fixtures. The result is sorted and capped at
+// config.MaxLockfilesPerRepo so a huge monorepo cannot flood the scanner.
+func (r *Registry) Select(paths []string) []string {
 	var out []string
-	for _, p := range r.parsers {
-		out = append(out, p.Files()...)
+	for _, p := range paths {
+		if r.IsLockfile(p) && !inIgnoredDir(p) {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	if len(out) > config.MaxLockfilesPerRepo {
+		out = out[:config.MaxLockfilesPerRepo]
 	}
 	return out
+}
+
+func inIgnoredDir(p string) bool {
+	normalized := "/" + p
+	for _, dir := range config.IgnoredLockfileDirs {
+		if strings.Contains(normalized, "/"+dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // dedupe removes repeated name@version pairs, keeping Direct=true if any copy is direct.

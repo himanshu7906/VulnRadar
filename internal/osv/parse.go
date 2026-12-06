@@ -113,7 +113,7 @@ func toDomain(r record) domain.Advisory {
 		adv.References = append(adv.References, ref.URL)
 	}
 	for _, a := range r.Affected {
-		aff := domain.Affected{Ecosystem: a.Package.Ecosystem, Package: a.Package.Name, Versions: a.Versions}
+		aff := domain.Affected{Ecosystem: a.Package.Ecosystem, Package: NormalizeName(a.Package.Ecosystem, a.Package.Name), Versions: a.Versions}
 		for _, rg := range a.Ranges {
 			dr := domain.Range{Type: rg.Type}
 			for _, ev := range rg.Events {

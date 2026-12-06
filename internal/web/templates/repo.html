@@ -39,7 +39,7 @@
         <span class="chip sev-unknown">{{plural (len .Findings) "vulnerability" "vulnerabilities"}}</span>
       </div>
     </div>
-    {{if .Fix}}<div class="fix">Fix: upgrade to <strong>{{.Fix}}</strong> or later<br><code>npm install {{.Name}}@{{.Fix}}</code></div>{{end}}
+    {{if .Fix}}<div class="fix">Fix: upgrade to <strong>{{.Fix}}</strong> or later<br><code>{{installCmd $g.First .Fix}}</code></div>{{end}}
   </div>
   {{if .Places}}
   <div class="places">Used in your code:
@@ -57,6 +57,8 @@
       <dl>
         <dt>Why it matters here</dt><dd>{{.Reason}}</dd>
         {{if .FixVersion}}<dt>Fixed in</dt><dd>{{.FixVersion}}</dd>{{end}}
+        {{if .IssueNumber}}<dt>GitHub issue</dt><dd><a href="https://github.com/{{.RepoFullName}}/issues/{{.IssueNumber}}" target="_blank" rel="noopener">#{{.IssueNumber}}</a></dd>{{end}}
+        {{if .FixPRURL}}<dt>Fix pull request</dt><dd><a href="{{.FixPRURL}}" target="_blank" rel="noopener">{{.FixPRURL}}</a></dd>{{end}}
         {{if .Evidence}}<dt>Code that uses it</dt>
         <dd>{{range .Evidence}}<a href="{{codeURL $f .}}" target="_blank" rel="noopener"><code>{{.Path}}:{{.Line}}</code></a>{{if .Snippet}}<pre class="snippet">{{.Snippet}}</pre>{{end}}{{end}}</dd>{{end}}
         {{if .Sources}}<dt>Sources</dt><dd class="sources">{{range .Sources}}<a href="{{.}}" target="_blank" rel="noopener">{{.}}</a>{{end}}</dd>{{end}}

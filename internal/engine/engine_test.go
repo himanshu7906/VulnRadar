@@ -23,6 +23,14 @@ type fakeRepo struct {
 	srcHits int
 }
 
+func (f *fakeRepo) Tree(context.Context, int64, string, string) ([]domain.FileEntry, error) {
+	var out []domain.FileEntry
+	for p := range f.files {
+		out = append(out, domain.FileEntry{Path: p, SHA: "sha-" + p})
+	}
+	return out, nil
+}
+
 func (f *fakeRepo) GetFile(_ context.Context, _ int64, _, path, _ string) ([]byte, error) {
 	if b, ok := f.files[path]; ok {
 		return b, nil
@@ -206,5 +214,22 @@ func TestAutoModeOffSkipsAlertsAndImpactJobs(t *testing.T) {
 	}
 	if len(n.got) != 1 {
 		t.Fatalf("want the unreported lodash alert, got %d", len(n.got))
+	}
+}
+
+func TestScanReadsLockfilesInSubfolders(t *testing.T) {
+	ctx := context.Background()
+	e, s, repo, _ := setup(t)
+	repo.files["apps/web/package-lock.json"] = repo.files["package-lock.json"]
+	delete(repo.files, "package-lock.json")
+	if err := e.Handle(ctx, domain.Job{RepoID: 1, Kind: domain.JobKindScan}); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	deps, err := s.DependenciesForRepo(ctx, 1)
+	if err != nil || len(deps) != 2 {
+		t.Fatalf("deps %+v %v", deps, err)
+	}
+	if deps[0].Lockfile != "apps/web/package-lock.json" {
+		t.Fatalf("lockfile path should keep its folder, got %q", deps[0].Lockfile)
 	}
 }

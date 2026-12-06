@@ -43,6 +43,7 @@ type Store interface {
 	FindingsForRepo(ctx context.Context, repoID int64) ([]domain.Finding, error)
 	AdvisoryCount(ctx context.Context) (int, error)
 	GetKV(ctx context.Context, key string) (string, error)
+	SetKV(ctx context.Context, key, value string) error
 	Ping(ctx context.Context) error
 }
 
@@ -114,6 +115,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	ui.HandleFunc("POST "+config.RouteTestEmail, s.handleTestEmail)
 	ui.HandleFunc("POST "+config.RouteSettingsAI, s.handleSaveAI)
 	ui.HandleFunc("POST "+config.RouteSettingsEmail, s.handleSaveEmail)
+	ui.HandleFunc("POST "+config.RouteSettingsGitHub, s.handleSaveGitHub)
 	ui.HandleFunc("GET "+config.RouteGitHubInstalled, s.handleGitHubInstalled)
 
 	setup := http.NewServeMux()
@@ -514,6 +516,8 @@ func (s *Server) dispatch(ctx context.Context, event string, body []byte) error 
 			return err
 		}
 		return s.removeRepos(ctx, e.RepositoriesRemoved)
+	case config.EventPullRequest:
+		return s.pullRequest(ctx, body)
 	case config.EventPush:
 		var e githubapp.PushEvent
 		if err := json.Unmarshal(body, &e); err != nil {
@@ -537,6 +541,25 @@ func (s *Server) dispatch(ctx context.Context, event string, body []byte) error 
 		return s.Store.Enqueue(ctx, repo.ID, domain.JobKindScan, "")
 	}
 	return nil
+}
+
+// pullRequest queues a check of a pull request's new commit (when PR checks are on).
+func (s *Server) pullRequest(ctx context.Context, body []byte) error {
+	var e githubapp.PullRequestEvent
+	if err := json.Unmarshal(body, &e); err != nil {
+		return fmt.Errorf("decode pull_request event: %w", err)
+	}
+	if !s.Backend.Live().Form.GitHubWrite.PRChecks || !e.NeedsCheck() {
+		return nil
+	}
+	if repo, err := s.Store.GetRepo(ctx, e.Repository.ID); err != nil || !repo.Active {
+		return nil // not a watched repository (yet): the next poll adds it
+	}
+	ref := domain.PullRef{Number: e.Number, HeadSHA: e.PullRequest.Head.SHA}
+	if err := s.Store.SetKV(ctx, config.KVKeyPRCheckedPrefix+strconv.FormatInt(e.Repository.ID, 10)+":"+strconv.Itoa(e.Number), ref.HeadSHA); err != nil {
+		return err
+	}
+	return s.Store.Enqueue(ctx, e.Repository.ID, domain.JobKindPRCheck, ref.String())
 }
 
 func (s *Server) addRepos(ctx context.Context, installationID int64, repos []githubapp.RepoRef) error {

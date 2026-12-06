@@ -28,22 +28,68 @@ func canonical(v string) (string, error) {
 	return v, nil
 }
 
+// versionScheme compares versions of one ecosystem.
+type versionScheme interface {
+	check(v string) error
+	compare(a, b string) int // both must have passed check
+}
+
+// semverScheme covers npm and Go (Go module versions are semver with a "v").
+type semverScheme struct{}
+
+func (semverScheme) check(v string) error {
+	_, err := canonical(v)
+	return err
+}
+
+func (semverScheme) compare(a, b string) int {
+	ca, _ := canonical(a)
+	cb, _ := canonical(b)
+	return semver.Compare(ca, cb)
+}
+
+// pep440Scheme covers Python (PyPI).
+type pep440Scheme struct{}
+
+func (pep440Scheme) check(v string) error {
+	_, err := parsePEP440(v)
+	return err
+}
+
+func (pep440Scheme) compare(a, b string) int {
+	pa, _ := parsePEP440(a)
+	pb, _ := parsePEP440(b)
+	return comparePEP440(pa, pb)
+}
+
+func schemeFor(ecosystem string) versionScheme {
+	if ecosystem == config.EcosystemPyPI {
+		return pep440Scheme{}
+	}
+	return semverScheme{}
+}
+
 // IsAffected reports whether version falls inside the affected package's ranges or explicit versions.
 func IsAffected(a domain.Affected, version string) (bool, error) {
+	s := schemeFor(a.Ecosystem)
 	for _, listed := range a.Versions {
 		if listed == version {
 			return true, nil
 		}
 	}
-	v, err := canonical(version)
-	if err != nil {
+	if err := s.check(version); err != nil {
 		return false, err
+	}
+	for _, listed := range a.Versions {
+		if s.check(listed) == nil && s.compare(listed, version) == 0 {
+			return true, nil // "1.0" listed, "1.0.0" installed
+		}
 	}
 	for _, r := range a.Ranges {
 		if r.Type != config.OSVRangeSemver && r.Type != config.OSVRangeEcosystem {
 			continue // GIT ranges cannot be evaluated against package versions
 		}
-		hit, err := inRange(r, v)
+		hit, err := inRange(s, r, version)
 		if err != nil {
 			return false, err
 		}
@@ -56,22 +102,18 @@ func IsAffected(a domain.Affected, version string) (bool, error) {
 
 // FixedVersion returns the smallest fixed version above version, or "" if none is known.
 func FixedVersion(a domain.Affected, version string) string {
-	v, err := canonical(version)
-	if err != nil {
+	s := schemeFor(a.Ecosystem)
+	if s.check(version) != nil {
 		return ""
 	}
-	best, bestCanon := "", ""
+	best := ""
 	for _, r := range a.Ranges {
 		for _, e := range r.Events {
-			if e.Fixed == "" {
+			if e.Fixed == "" || s.check(e.Fixed) != nil || s.compare(e.Fixed, version) <= 0 {
 				continue
 			}
-			f, err := canonical(e.Fixed)
-			if err != nil || semver.Compare(f, v) <= 0 {
-				continue
-			}
-			if bestCanon == "" || semver.Compare(f, bestCanon) < 0 {
-				best, bestCanon = e.Fixed, f
+			if best == "" || s.compare(e.Fixed, best) < 0 {
+				best = e.Fixed
 			}
 		}
 	}
@@ -80,7 +122,7 @@ func FixedVersion(a domain.Affected, version string) string {
 
 type sortedEvent struct {
 	event domain.RangeEvent
-	ver   string // canonical; "" means introduced "0" (lowest)
+	ver   string // "" means introduced "0" (lowest)
 }
 
 func eventVersion(e domain.RangeEvent) string {
@@ -95,43 +137,54 @@ func eventVersion(e domain.RangeEvent) string {
 }
 
 // inRange applies OSV range semantics: walk events in ascending order and toggle affected state.
-func inRange(r domain.Range, v string) (bool, error) {
+func inRange(s versionScheme, r domain.Range, v string) (bool, error) {
 	events := make([]sortedEvent, 0, len(r.Events))
 	for _, e := range r.Events {
-		raw := eventVersion(e)
 		if e.Introduced == config.OSVIntroducedZero {
 			events = append(events, sortedEvent{event: e})
 			continue
 		}
-		c, err := canonical(raw)
-		if err != nil {
+		raw := eventVersion(e)
+		if err := s.check(raw); err != nil {
 			return false, fmt.Errorf("range event: %w", err)
 		}
-		events = append(events, sortedEvent{event: e, ver: c})
+		events = append(events, sortedEvent{event: e, ver: raw})
 	}
 	sort.SliceStable(events, func(i, j int) bool {
 		if events[i].ver == "" || events[j].ver == "" {
 			return events[i].ver == "" && events[j].ver != ""
 		}
-		return semver.Compare(events[i].ver, events[j].ver) < 0
+		return s.compare(events[i].ver, events[j].ver) < 0
 	})
 
 	affected := false
 	for _, se := range events {
 		switch {
 		case se.event.Introduced != "":
-			if se.ver == "" || semver.Compare(v, se.ver) >= 0 {
+			if se.ver == "" || s.compare(v, se.ver) >= 0 {
 				affected = true
 			}
 		case se.event.Fixed != "":
-			if semver.Compare(v, se.ver) >= 0 {
+			if s.compare(v, se.ver) >= 0 {
 				affected = false
 			}
 		case se.event.LastAffected != "":
-			if semver.Compare(v, se.ver) > 0 {
+			if s.compare(v, se.ver) > 0 {
 				affected = false
 			}
 		}
 	}
 	return affected, nil
+}
+
+// Compare orders two versions of an ecosystem (-1, 0, +1).
+func Compare(ecosystem, a, b string) (int, error) {
+	s := schemeFor(ecosystem)
+	if err := s.check(a); err != nil {
+		return 0, err
+	}
+	if err := s.check(b); err != nil {
+		return 0, err
+	}
+	return s.compare(a, b), nil
 }

@@ -22,6 +22,7 @@ type SettingsForm struct {
 	SMTPPasswordSet                bool
 	EmailFrom                      string
 	EmailTo                        []string
+	GitHubWrite                    config.GitHubWrite
 	Pinned                         map[string]bool // set in .env: shown read-only
 }
 
@@ -30,6 +31,7 @@ var EditableSettings = []string{
 	config.EnvAIProvider, config.EnvAIAPIKey, config.EnvAIModel, config.EnvAIBaseURL,
 	config.EnvSMTPHost, config.EnvSMTPPort, config.EnvSMTPUsername, config.EnvSMTPPassword,
 	config.EnvAlertEmailFrom, config.EnvAlertEmailTo,
+	config.EnvGitHubIssues, config.EnvGitHubPRChecks, config.EnvGitHubFixPRs,
 }
 
 var (
@@ -152,6 +154,7 @@ func (s *Server) handleSetupGitHub(w http.ResponseWriter, r *http.Request) {
 	opts := githubapp.ManifestOptions{
 		Name: name, HomeURL: base + config.RouteDashboard,
 		CallbackURL: base + config.RouteSetupGitHubDone, SetupURL: base + config.RouteGitHubInstalled,
+		Write: r.FormValue("write") != "",
 	}
 	if s.PublicURL != "" {
 		opts.WebhookURL = s.PublicURL + config.RouteWebhook
@@ -270,6 +273,28 @@ func (s *Server) handleSaveEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderSettings(w, r, "Email settings saved. Click Send test email to check them.", "")
+}
+
+// handleSaveGitHub turns the GitHub write features on or off.
+func (s *Server) handleSaveGitHub(w http.ResponseWriter, r *http.Request) {
+	live := s.Backend.Live()
+	values := map[string]string{}
+	for key, field := range map[string]string{
+		config.EnvGitHubIssues: "issues", config.EnvGitHubPRChecks: "pr_checks", config.EnvGitHubFixPRs: "fix_prs",
+	} {
+		if live.Form.Pinned[key] {
+			continue
+		}
+		values[key] = ""
+		if r.FormValue(field) != "" {
+			values[key] = config.SettingOn
+		}
+	}
+	if err := s.Backend.SaveSettings(r.Context(), values); err != nil {
+		s.renderSettings(w, r, "", "GitHub settings not saved: "+err.Error())
+		return
+	}
+	s.renderSettings(w, r, "GitHub settings saved. They apply from the next check.", "")
 }
 
 func randomHex(n int) string {

@@ -195,3 +195,24 @@ func directNames(deps []domain.Dependency) map[string]bool {
 	}
 	return out
 }
+
+func TestSelectFindsLockfilesInSubfolders(t *testing.T) {
+	got := DefaultRegistry().Select([]string{
+		"README.md",
+		"package-lock.json",
+		"apps/web/yarn.lock",
+		"packages/api/pnpm-lock.yaml",
+		"node_modules/left-pad/package-lock.json",
+		"test/fixtures/old/package-lock.json",
+		"apps/web/package.json",
+	})
+	want := []string{"apps/web/yarn.lock", "package-lock.json", "packages/api/pnpm-lock.yaml"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+}

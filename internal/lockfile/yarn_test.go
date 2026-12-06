@@ -11,7 +11,7 @@ func versions(t *testing.T, deps []domain.Dependency) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, d := range deps {
-		if d.Ecosystem != "npm" {
+		if d.Ecosystem == "" {
 			t.Errorf("%s: ecosystem %q", d.Name, d.Ecosystem)
 		}
 		if prev, ok := out[d.Name]; ok && prev != d.Version {
